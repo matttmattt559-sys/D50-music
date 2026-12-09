@@ -1281,7 +1281,7 @@ window.addEventListener("resize",positionSongActionMenu);
 document.addEventListener("scroll",event=>{
   if(openSongActionMenu&&!openSongActionMenu.panel.contains(event.target))closeSongActionMenu();
 },true);
-function createSongActions(song, categoryPicker=null, deleteButton=null) {
+function createSongActions(song, deleteButton=null) {
   const wrapper=document.createElement("div");wrapper.className="song-actions";
   const anchor=document.createElement("button");anchor.type="button";anchor.className="song-actions-trigger";anchor.textContent="⋯";
   anchor.setAttribute("aria-label","More actions for "+song.title);anchor.setAttribute("aria-expanded","false");
@@ -1291,10 +1291,9 @@ function createSongActions(song, categoryPicker=null, deleteButton=null) {
     closeSongActionMenu();
     const panel=document.createElement("div");panel.id="songActionPopover";panel.className="song-actions-panel";panel.setAttribute("role","group");panel.setAttribute("aria-label","Actions for "+song.title);
     const title=document.createElement("strong");title.className="song-action-title";title.textContent=song.title;panel.append(title);
-    if(categoryPicker&&!categoryPicker.hidden){const label=document.createElement("label");label.textContent="Assign category";label.append(categoryPicker);panel.append(label);}
     appendSongShare(panel,song);
     const similar=document.createElement("button");similar.type="button";similar.textContent="Find similar songs";similar.onclick=()=>openSimilarSongs(song);panel.append(similar);
-    if(deleteButton&&!deleteButton.hidden)panel.append(deleteButton);
+    if(deleteButton&&!deleteButton.hidden){deleteButton.textContent="Delete song";panel.append(deleteButton);}
     panel.addEventListener("click",event=>{event.stopPropagation();if(event.target.closest("button"))closeSongActionMenu(true);});
     document.body.append(panel);openSongActionMenu={anchor,panel};
     anchor.setAttribute("aria-expanded","true");anchor.setAttribute("aria-controls","songActionPopover");positionSongActionMenu();
@@ -1303,8 +1302,24 @@ function createSongActions(song, categoryPicker=null, deleteButton=null) {
   wrapper.onclick=event=>event.stopPropagation();
   wrapper.append(anchor);return wrapper;
 }
+function createDirectSongControls(song,categoryPicker=null,deleteButton=null){
+  const controls=document.createElement("div");controls.className="direct-song-controls";
+  controls.append(createQueueInjector(song));
+  const secondary=document.createElement("div");secondary.className="direct-song-secondary";
+  secondary.append(createSongActions(song,deleteButton));
+  if(categoryPicker&&!categoryPicker.hidden){
+    categoryPicker.setAttribute("aria-label","Assign category for "+song.title);
+    categoryPicker.title="Assign category";
+    categoryPicker.options[0].textContent="Assign category";
+    categoryPicker.addEventListener("click",event=>event.stopPropagation());
+    secondary.append(categoryPicker);
+  }
+  controls.append(secondary);
+  controls.addEventListener("click",event=>event.stopPropagation());
+  return controls;
+}
 function appendSongShare(element,song){
-  const button=document.createElement("button");button.type="button";button.className="playlist-add song-share";button.textContent="Share";button.setAttribute("aria-label","Share "+song.title);
+  const button=document.createElement("button");button.type="button";button.className="song-share";button.textContent="Share";button.setAttribute("aria-label","Share "+song.title);
   button.onclick=event=>{event.stopPropagation();openSharePanel("song",song.id,song.title);};element.append(button);
 }
 let initialSong=new URLSearchParams(location.search).get("song");
@@ -1390,8 +1405,7 @@ function rows(el, list) {
     deleteButton.onclick = () => deleteSong(s);
     appendManagerAccountShortcut(r, s, "row-account-shortcut");
     select.remove();deleteButton.remove();
-    const actions=createSongActions(s,select,deleteButton);
-    const controls=document.createElement("div");controls.className="direct-song-controls";controls.append(createQueueInjector(s),actions);
+    const controls=createDirectSongControls(s,select,deleteButton);
     r.querySelector("span").append(controls);
     el.append(r);
   });
@@ -2206,7 +2220,7 @@ function createHomeSongCard(song, rowSongs, scopeName) {
   card.onclick = () => toggleSong(song, rowSongs, scopeName);
   appendManagerAccountShortcut(card, song, "song-account-shortcut");
   picker.remove();
-  const controls=document.createElement("div");controls.className="direct-song-controls";controls.append(createQueueInjector(song),createSongActions(song,picker));
+  const controls=createDirectSongControls(song,picker);
   card.append(controls);
   return card;
 }
