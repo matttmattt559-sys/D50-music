@@ -5391,3 +5391,9 @@ footer.player-footer .now span .playback-notice { white-space:normal; display:bl
 @media(max-width:767px){ .row.compact-song-row,.row.compact-song-row.has-account-shortcut {grid-template-columns:28px 36px minmax(0,1fr) 32px;gap:6px;} .row.compact-song-row > .row-account-shortcut {grid-column:3;} }
 
 .duplicate-title-note { color:#ffcc8d!important; white-space:normal!important; }
+
+/* Home weekly chart, shared with Search & Discover. */
+.home-chart-caption { color:var(--muted); font-size:12px; }
+.home-chart-link { background:transparent; color:#8de7ff; border:1px solid #4a526d; border-radius:9px; padding:6px 10px; margin-left:auto; font-size:12px; }
+.home-chart-rank { position:absolute; top:18px; left:18px; border-radius:7px; padding:4px 8px; color:#fff; background:#171222d9; border:1px solid #8f7cc8; font-weight:800; font-size:12px; pointer-events:none; }
+.home-song-shelf .shelf-heading { flex-wrap:wrap; gap:8px; }
