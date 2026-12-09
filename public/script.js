@@ -2395,6 +2395,7 @@ async function load() {
   syncFreeUploadCapacityFromManagedUploads();
   render();
   updateSongLoadStatus();
+  rearmSongLoadObserver();
 }
 
 function updateSongLoadStatus(message = "") {
@@ -2402,6 +2403,11 @@ function updateSongLoadStatus(message = "") {
   const status = $("#songLoadStatus");
   if (!sentinel || !status) return;
   sentinel.hidden = !songsHaveMore && !songsPageLoading;
+  const button = $("#loadMoreSongs");
+  if (button) {
+    button.hidden = !songsHaveMore;
+    button.disabled = songsPageLoading;
+  }
   status.textContent = message || (songsPageLoading
     ? "Loading more songs…"
     : songsHaveMore
@@ -2410,10 +2416,11 @@ function updateSongLoadStatus(message = "") {
 }
 
 async function loadNextSongPage() {
-  if (songsPageLoading || !songsHaveMore) return;
+  if (songPage < 1 || songsPageLoading || !songsHaveMore || $("#home").hidden) return;
   songsPageLoading = true;
   updateSongLoadStatus();
   const nextPage = songPage + 1;
+  let failure = "";
   try {
     const response = await apiFetch(
       `/api/songs?page=${nextPage}&limit=${SONG_PAGE_SIZE}`,
@@ -2433,21 +2440,27 @@ async function loadNextSongPage() {
     render();
   } catch (error) {
     console.error(error);
-    updateSongLoadStatus("Could not load more songs. Scroll away and try again.");
+    failure = "Could not load more songs. Select Load more songs to retry.";
   } finally {
     songsPageLoading = false;
-    updateSongLoadStatus();
+    updateSongLoadStatus(failure);
+    if (!failure) rearmSongLoadObserver();
   }
 }
 
-const songLoadObserver = new IntersectionObserver(
+const songLoadObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver(
   (entries) => {
     if (entries.some((entry) => entry.isIntersecting)) loadNextSongPage();
   },
   { rootMargin: "600px 0px" },
-);
-const songLoadSentinel = $("#songLoadSentinel");
-if (songLoadSentinel) songLoadObserver.observe(songLoadSentinel);
+) : null;
+function rearmSongLoadObserver() {
+  const sentinel = $("#songLoadSentinel");
+  if (!sentinel || !songLoadObserver) return;
+  songLoadObserver.unobserve(sentinel);
+  if (songsHaveMore) songLoadObserver.observe(sentinel);
+}
+$("#loadMoreSongs")?.addEventListener("click", loadNextSongPage);
 $("#createCategory").onclick = () => {
   if (!user) return showAuth(true);
   if (!user.canCreateCategories) return showPremium();
