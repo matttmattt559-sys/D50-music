@@ -5277,3 +5277,14 @@ button {
 .creator-disclosure input[type=checkbox] { width:auto !important; display:inline-block !important; margin-right:6px; }
 .creator-link { color:#92dcf5; background:transparent; border:0; padding:0; text-align:left; font:inherit; text-decoration:underline; cursor:pointer; }
 .creator-link:disabled { text-decoration:none; cursor:default; }
+
+.creator-analytics { margin:24px 0; padding:16px; border:1px solid #514765; border-radius:14px; background:#141020; }
+.creator-analytics[hidden] { display:none; }
+.creator-analytics-heading { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+.creator-analytics-heading h2 { flex:1; }
+.creator-analytics-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:16px 0; }
+.creator-analytics-grid > div { padding:14px; background:#211a32; border-radius:10px; }
+.creator-analytics-grid strong { display:block; font-size:1.7rem; color:#92dcf5; margin-top:6px; }
+.creator-analytics-table { overflow-x:auto; }
+.creator-analytics-table table { width:100%; border-collapse:collapse; text-align:left; }
+.creator-analytics-table th,.creator-analytics-table td { padding:10px; border-bottom:1px solid #514765; }

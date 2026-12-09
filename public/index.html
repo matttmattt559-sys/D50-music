@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261209-creator-35" />
+    <link rel="stylesheet" href="style.css?v=20261209-analytics-36" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -282,6 +282,20 @@
           <label>Profile image (JPG/PNG, max 2 MB)<input name="cover" type="file" accept=".jpg,.jpeg,.png" /></label>
           <button type="submit" class="primary-button">Save profile</button>
         </form>
+        <section id="creatorAnalytics" class="creator-analytics" hidden>
+          <div class="creator-analytics-heading"><h2>Creator analytics</h2>
+            <select id="creatorAnalyticsRange" aria-label="Analytics period"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option></select>
+            <button id="creatorAnalyticsRefresh" type="button">Refresh</button>
+          </div>
+          <div class="creator-analytics-grid">
+            <div><small>Qualified streams</small><strong id="creatorAnalyticsStreams">—</strong></div>
+            <div><small>Unique listeners</small><strong id="creatorAnalyticsListeners">—</strong></div>
+            <div><small>Public likes · lifetime</small><strong id="creatorAnalyticsLikes">—</strong></div>
+          </div>
+          <p>Counts registered listeners who play for at least 30 seconds. Your own streams and guest previews are excluded. New data only; likes are current lifetime counts.</p>
+          <p id="creatorAnalyticsStatus" role="status"></p>
+          <div class="creator-analytics-table"><table><thead><tr><th>Track</th><th>Streams</th><th>Listeners</th><th>Likes</th></tr></thead><tbody id="creatorAnalyticsTracks"></tbody></table></div>
+        </section>
         <p id="creatorMessage" role="status"></p>
         <h2>Music</h2><div id="creatorSongs"></div>
       </section>
@@ -722,6 +736,6 @@
       </div>
     </div>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261209-creator-35"></script>
+    <script src="script.js?v=20261209-analytics-36"></script>
   </body>
 </html>

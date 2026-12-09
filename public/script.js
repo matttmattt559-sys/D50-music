@@ -642,6 +642,35 @@ function updateMediaSessionPlaybackState() {
   navigator.mediaSession.playbackState = audio.paused ? "paused" : "playing";
 }
 
+// Count actual forward playback time rather than the seek position.
+let listenMeasurement = null;
+let playbackRequest = 0;
+function measureCreatorListen() {
+  const state = listenMeasurement;
+  if (!state || state.songId !== currentId || state.listenerId !== user?.id || !state.ticket || state.sending || state.done) return;
+  const now = performance.now(), position = audio.currentTime;
+  if (!audio.paused && !audio.seeking && state.lastAt !== null) {
+    const seconds = position - state.lastPosition;
+    const wall = (now - state.lastAt) / 1000;
+    if (seconds > 0 && wall > 0 && seconds <= wall * Math.max(1, audio.playbackRate) + 0.25)
+      state.seconds += Math.min(seconds, wall);
+  }
+  state.lastAt = now; state.lastPosition = position;
+  if (state.seconds < 30 || now < (state.retryAfter || 0)) return;
+  state.sending = true;
+  apiFetch("/api/creator/listen-complete", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ticket: state.ticket }),
+  }).then(response => {
+    if (response.ok || response.status === 404) state.done = true;
+    else state.retryAfter = performance.now() + 5000;
+  }).catch(() => { state.retryAfter = performance.now() + 5000; })
+    .finally(() => { state.sending = false; });
+}
+for (const event of ["pause", "seeking", "seeked", "waiting", "playing"])
+  audio.addEventListener(event, () => { if (listenMeasurement) listenMeasurement.lastAt = null; });
+audio.addEventListener("timeupdate", measureCreatorListen);
+
 function startSongAudio(s, scope, scopeName, preservedUpcoming) {
   creatorPlayback = new Map(scope.map(song => [song.id, song]));
   queue = scope.map((song) => song.id);
@@ -678,6 +707,9 @@ async function play(
   preservedUpcoming = null,
   options = {},
 ) {
+  const requestNumber = ++playbackRequest;
+  const listenerId = user?.id;
+  listenMeasurement = null;
   const immediateBackgroundTransition = Boolean(options.immediateBackgroundTransition);
   if (immediateBackgroundTransition)
     startSongAudio(s, scope, scopeName, preservedUpcoming);
@@ -695,15 +727,22 @@ async function play(
         method: "POST",
       });
     } catch (error) {
+      if (requestNumber !== playbackRequest) return;
       if (immediateBackgroundTransition) audio.pause();
       alert("The listening request failed. Check your connection and try again.");
       return;
     }
+    if (requestNumber !== playbackRequest || user?.id !== listenerId) return;
     if (!permission.ok) {
       if (immediateBackgroundTransition) audio.pause();
       return handleLocked(permission);
     }
-    user = await permission.json();
+    const profile = await permission.json();
+    if (requestNumber !== playbackRequest || user?.id !== listenerId) return;
+    const { creatorListenTicket, ...account } = profile;
+    user = account;
+    if (creatorListenTicket)
+      listenMeasurement = { ticket: creatorListenTicket, songId: s.id, listenerId, seconds: 0, lastAt: null, lastPosition: 0 };
     guestPreviewActive = false;
     updateProfile();
   }
@@ -772,6 +811,7 @@ async function openCreator(id) {
   const request = ++creatorRequest;
   view("creator");
   $("#creatorProfileForm").hidden = true;
+  $("#creatorAnalytics").hidden = true;
   $("#creatorAvatar").hidden = true;
   $("#creatorName").textContent = "Loading artist…";
   $("#creatorBio").textContent = "";
@@ -797,6 +837,8 @@ async function openCreator(id) {
       $("#creatorEditName").value = profile.name;
       $("#creatorEditBio").value = profile.bio;
       $("#creatorProfileForm").hidden = false;
+      $("#creatorAnalytics").hidden = false;
+      loadCreatorAnalytics();
     }
     rows($("#creatorSongs"), creatorTracks);
   } catch (error) {
@@ -805,6 +847,36 @@ async function openCreator(id) {
     $("#creatorMessage").textContent = error.message;
   }
 }
+let analyticsRequest = 0;
+async function loadCreatorAnalytics() {
+  const request = ++analyticsRequest;
+  const owner = user?.id;
+  const days = $("#creatorAnalyticsRange").value;
+  $("#creatorAnalyticsStatus").textContent = "Loading statistics…";
+  for (const key of ["Streams", "Listeners", "Likes"]) $("#creatorAnalytics" + key).textContent = "—";
+  $("#creatorAnalyticsTracks").replaceChildren();
+  try {
+    const response = await apiFetch("/api/creator/analytics?days=" + days, { cache: "no-store" });
+    const data = await response.json();
+    if (request !== analyticsRequest || user?.id !== owner || creatorId !== owner || $("#creator").hidden) return;
+    if (!response.ok) throw new Error(data.error || "Statistics unavailable.");
+    $("#creatorAnalyticsStreams").textContent = data.streams.toLocaleString();
+    $("#creatorAnalyticsListeners").textContent = data.listeners.toLocaleString();
+    $("#creatorAnalyticsLikes").textContent = data.tracks.reduce((sum, track) => sum + track.likes, 0).toLocaleString();
+    $("#creatorAnalyticsStatus").textContent = data.tracks.length ? "" : "Upload a song to get started.";
+    for (const track of data.tracks) {
+      const row = document.createElement("tr");
+      for (const value of [track.title, track.streams, track.listeners, track.likes]) {
+        const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
+      }
+      $("#creatorAnalyticsTracks").append(row);
+    }
+  } catch (error) {
+    if (request === analyticsRequest && user?.id === owner) $("#creatorAnalyticsStatus").textContent = error.message;
+  }
+}
+$("#creatorAnalyticsRange").onchange = loadCreatorAnalytics;
+$("#creatorAnalyticsRefresh").onclick = loadCreatorAnalytics;
 $("#myCreatorProfile").onclick = () => { if (user) openCreator(user.id); };
 $("#copyCreatorLink").onclick = async () => {
   if (!creatorId) return;
@@ -4453,7 +4525,7 @@ function updateGuestProfile() {
   }
   $("#profileEmail").textContent = "Guest";
   $("#myCreatorProfile").hidden = true;
-  creatorTracks = []; creatorId = null; creatorPlayback.clear(); creatorRequest++;
+  creatorTracks = []; creatorId = null; creatorPlayback.clear(); creatorRequest++; listenMeasurement = null; playbackRequest++;
   $("#accessBadge").textContent = "Guest";
   $("#trialTimer").textContent = `${remaining} of 5 free listens left`;
   $("#topAccess").textContent = `Guest · ${remaining}/5 * 10sec`;

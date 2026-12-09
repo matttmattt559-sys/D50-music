@@ -556,6 +556,15 @@ async function initializePostgresSchema() {
     claimed_at BIGINT DEFAULT NULL,
     expires_at BIGINT DEFAULT NULL
   )`);
+  await postgres.query(`CREATE TABLE IF NOT EXISTS creator_listens (
+    id TEXT PRIMARY KEY,
+    song_id TEXT NOT NULL,
+    creator_id TEXT NOT NULL,
+    listener_id TEXT NOT NULL,
+    listened_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  await postgres.query("CREATE INDEX IF NOT EXISTS creator_listens_lookup_idx ON creator_listens (creator_id, listened_at)");
+  await postgres.query("CREATE INDEX IF NOT EXISTS creator_listens_dedupe_idx ON creator_listens (listener_id, song_id, listened_at)");
   await postgres.query(`CREATE TABLE IF NOT EXISTS affiliate_commissions (
     session_id TEXT PRIMARY KEY,
     payment_intent_id TEXT,
@@ -3695,9 +3704,77 @@ app.delete(
     response.status(204).end();
   },
 );
+// In-memory playback tickets expire; only qualified registered listens are stored.
+const creatorListenTickets = new Map();
+const LISTEN_MIN_MS = 30000;
+const LISTEN_TICKET_AGE_MS = 6 * 60 * 60 * 1000;
+function issueCreatorListenTicket(song, account) {
+  const creatorId = song.ownerId || song.uploadedBy;
+  if (!postgres || !creatorId || creatorId === account.id || account.banned) return null;
+  const now = Date.now();
+  for (const [key, ticket] of creatorListenTickets)
+    if (now - ticket.startedAt > LISTEN_TICKET_AGE_MS || ticket.listenerId === account.id)
+      creatorListenTickets.delete(key);
+  if (creatorListenTickets.size >= 20000) return null;
+  const id = crypto.randomUUID();
+  creatorListenTickets.set(id, { songId: song.id, creatorId, listenerId: account.id, startedAt: now });
+  return id;
+}
+app.post("/api/creator/listen-complete", auth, async (request, response) => {
+  const id = request.body.ticket;
+  const ticket = creatorListenTickets.get(id);
+  if (!postgres || !ticket || ticket.listenerId !== request.user.id || request.user.banned)
+    return response.status(404).json({ error: "Playback ticket unavailable." });
+  const elapsed = Date.now() - ticket.startedAt;
+  if (elapsed < LISTEN_MIN_MS || elapsed > LISTEN_TICKET_AGE_MS) return response.status(400).json({ error: "Playback time not eligible." });
+  const song = readSongs().find(item => item.id === ticket.songId && (!item.status || item.status === "approved") && (item.ownerId || item.uploadedBy) === ticket.creatorId);
+  if (!song) return response.status(404).json({ error: "Track unavailable." });
+  // Serialize the time-window check for concurrent sessions of the same listener and track.
+  const client = await postgres.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [ticket.listenerId + ":" + ticket.songId]);
+    await client.query(`INSERT INTO creator_listens (id, song_id, creator_id, listener_id)
+      SELECT $1, $2, $3, $4 WHERE NOT EXISTS (
+        SELECT 1 FROM creator_listens WHERE listener_id = $4 AND song_id = $2
+          AND listened_at > NOW() - INTERVAL '60 seconds'
+      ) ON CONFLICT (id) DO NOTHING`, [id, ticket.songId, ticket.creatorId, ticket.listenerId]);
+    await client.query("COMMIT");
+    creatorListenTickets.delete(id);
+    response.json({ ok: true });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally { client.release(); }
+});
+app.get("/api/creator/analytics", auth, async (request, response) => {
+  if (!postgres) return response.status(503).json({ error: "Creator analytics require PostgreSQL." });
+  const id = request.user.id;
+  const tracks = readSongs().filter(song => (song.ownerId || song.uploadedBy) === id && (!song.status || song.status === "approved"));
+  const trackIds = tracks.map(song => song.id);
+  const days = request.query.days === "7" ? 7 : 30;
+  const totals = await postgres.query(`SELECT COUNT(*)::int AS streams, COUNT(DISTINCT listener_id)::int AS listeners
+      FROM creator_listens WHERE creator_id = $1 AND song_id = ANY($2::text[]) AND listened_at >= NOW() - $3::int * INTERVAL '1 day'`, [id, trackIds, days]);
+  const breakdown = await postgres.query(`SELECT song_id, COUNT(*)::int AS streams, COUNT(DISTINCT listener_id)::int AS listeners
+      FROM creator_listens WHERE creator_id = $1 AND song_id = ANY($2::text[]) AND listened_at >= NOW() - $3::int * INTERVAL '1 day' GROUP BY song_id`, [id, trackIds, days]);
+  const counts = new Map(breakdown.rows.map(row => [row.song_id, row]));
+  response.setHeader("Cache-Control", "no-store");
+  response.json({ days, ...totals.rows[0], tracks: tracks.map(song => ({
+    id: song.id, title: song.title, streams: counts.get(song.id)?.streams || 0,
+    listeners: counts.get(song.id)?.listeners || 0,
+    likes: new Set((song.likedBy || []).filter(id => id !== song.ownerId)).size,
+  })).sort((a,b) => b.streams - a.streams || b.likes - a.likes || a.title.localeCompare(b.title)) });
+});
+// Keep detailed listening records for 90 days, including on each service restart.
+if (postgres) {
+  const pruneCreatorListens = () => storageReady.then(() => postgres.query("DELETE FROM creator_listens WHERE listened_at < NOW() - INTERVAL '90 days'")).catch(error => console.error("Creator analytics cleanup:", error.message));
+  pruneCreatorListens();
+  setInterval(pruneCreatorListens, 24 * 60 * 60 * 1000).unref();
+}
+
 app.post("/api/listens/:id", auth, async (request, response) => {
-  if (!readSongs().some((song) => song.id === request.params.id))
-    return response.status(404).json({ error: "Song not found." });
+  const song = readSongs().find(song => song.id === request.params.id && (!song.status || song.status === "approved"));
+  if (!song) return response.status(404).json({ error: "Song not found." });
   const users = readUsers();
   const user = users.find((item) => item.id === request.user.id);
   const access = accessFor(user);
@@ -3707,7 +3784,7 @@ app.post("/api/listens/:id", auth, async (request, response) => {
       .json({ code: "FREE_LIMIT", error: "Free listening limit reached." });
   if (!access.premium) user.listenCount = Number(user.listenCount || 0) + 1;
   await writeUsers(users);
-  response.json(publicUser(user));
+  response.json({ ...publicUser(user), creatorListenTicket: issueCreatorListenTicket(song, user) });
 });
 app.post(
   "/api/songs",
