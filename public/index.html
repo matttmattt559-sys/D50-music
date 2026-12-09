@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261209-performance-44" />
+    <link rel="stylesheet" href="style.css?v=20261209-discovery-45" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -264,16 +264,17 @@
       </section>
       <section id="discover" hidden>
         <p class="eye">EXPLORE D50</p><h1>Discover music</h1>
-        <label class="discovery-search">Find artists or tracks<input id="discoveryQuery" type="search" maxlength="80" placeholder="Search the whole catalog" /></label>
+        <label class="discovery-search">Find artists, genres or tracks<input id="discoveryQuery" type="search" maxlength="80" placeholder="Search the whole catalog" /></label>
         <p id="discoveryStatus" role="status"></p>
-        <div id="discoveryMatches" hidden><h2>Matching tracks</h2><div id="discoverySearchTracks"></div></div>
+        <section class="genre-browser" aria-labelledby="genreHeading"><h2 id="genreHeading">Browse by genre</h2><div id="discoveryGenres" class="genre-chips"></div></section>
+        <div id="discoveryMatches" hidden><h2 id="discoveryMatchTitle">Matching tracks</h2><div id="discoverySearchTracks"></div><button id="discoveryMoreTracks" type="button" hidden>More tracks</button></div>
         <h2>Discover artists</h2><div id="discoveryArtists" class="discovery-artist-grid"></div>
         <button id="discoveryMore" type="button" hidden>More artists</button>
         <div id="discoveryDefault">
           <h2>New from artists you follow</h2><div id="discoveryFollowingTracks"></div>
           <h2>Trending · last 7 days</h2><p>Ranked by qualified streams, then public likes.</p><div id="discoveryCharts"></div>
           <h2>Latest releases</h2><div id="discoverReleases" class="release-grid"></div>
-          <h2>For you</h2><p>Based on artists you follow, liked music and popular tracks.</p><div id="discoveryRecommended"></div>
+          <h2>For you</h2><p>Based on artists and genres you like, with a mix of different creators.</p><button id="refreshDiscovery" type="button">Refresh recommendations</button><div id="discoveryRecommended"></div>
         </div>
       </section>
       <section id="library" hidden>
@@ -417,6 +418,7 @@
             <legend>Select Categories</legend>
             <div id="uploadCategoryChoices" class="category-checklist"></div>
           </fieldset>
+          <label class="upload-genre">Music genre (optional)<select id="uploadGenre" name="genre"><option value="">Not specified</option></select></label>
           <fieldset class="creator-disclosure">
             <legend>AI music &amp; upload rights</legend>
             <label><input type="checkbox" name="aiGenerated" value="yes" required /> I confirm this track was created with AI assistance.</label>
@@ -806,7 +808,7 @@
       <div id="expandedArt" class="expanded-art">♪</div><h2 id="expandedTitle">Choose a song</h2><p id="expandedArtist"></p>
       <input id="expandedSeek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Song progress" /><p id="expandedTime">0:00 / 0:00</p>
       <div class="expanded-transport"><button id="expandedPrev" type="button" aria-label="Previous track">⏮</button><button id="expandedPlay" type="button" aria-label="Play">▶</button><button id="expandedNext" type="button" aria-label="Next track">⏭</button></div>
-      <div class="playlist-buttons"><button id="expandedShuffle" type="button">Shuffle</button><button id="expandedLike" type="button">♡ Like</button><button id="expandedShare" type="button">Share song</button></div>
+      <div class="playlist-buttons"><button id="expandedShuffle" type="button">Shuffle</button><button id="expandedLike" type="button">♡ Like</button><button id="expandedShare" type="button">Share song</button><button id="expandedSimilar" type="button">Find similar songs</button></div>
     </section>
     <section id="playlistPicker" class="d50-cookie-banner" aria-label="Add song to playlist" hidden><h2>Add to playlist</h2><label>Playlist<select id="playlistPickerSelect"></select></label><button id="playlistPickerConfirm" type="button">Add track</button><button id="playlistPickerClose" type="button">Cancel</button></section>
     <section id="cookieBanner" class="d50-cookie-banner" aria-label="Cookie settings" hidden>
@@ -827,6 +829,6 @@
       <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
     </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261209-performance-44"></script>
+    <script src="script.js?v=20261209-discovery-45"></script>
   </body>
 </html>

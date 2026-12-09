@@ -5350,3 +5350,15 @@ button {
 /* Cover images load only as they approach the visible shelf. */
 .dashboard-song-row .custom-cover-art { overflow:hidden; }
 .dashboard-song-row .custom-cover-art img { display:block; width:100%; height:100%; object-fit:cover; }
+
+/* V12 genre discovery */
+.genre-chips { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 20px; }
+.genre-chips button { background:#211a32; color:#e7e1ff; border:1px solid #514765; border-radius:99px; padding:8px 14px; font-size:13px; }
+.genre-chips button[aria-pressed="true"] { background:#5940ba; border-color:#a797ff; color:white; }
+.genre-chips button:disabled { opacity:.45; }
+.upload-genre,.manager-genre { display:flex; flex-direction:column; gap:6px; margin:10px 0; }
+.upload-genre select,.manager-genre select { max-width:100%; color:inherit; background:#211a32; border:1px solid #514765; border-radius:8px; padding:8px; }
+.recommendation-reason { color:#66d9e8 !important; }
+.similar-song-button { font-size:11px; padding:5px 8px; border:1px solid #514765; background:#211a32; color:#e7e1ff; border-radius:8px; }
+
+.row span .similar-song-button { display:block; margin-top:5px; }

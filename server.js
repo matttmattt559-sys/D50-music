@@ -1106,6 +1106,7 @@ function publicSong(song, user = null, accounts = readUsers()) {
     artistVerified: profile?.verified === true,
     aiGenerated: song.aiGenerated === true,
     aiTool: song.aiGenerated === true ? song.aiTool || "" : "",
+    genre: musicGenre(song.genre),
     ...(ownerEmail ? { ownerEmail } : {}),
     hasGold:
       Boolean(song.hasGold || Number(song.goldBoostUntil) > Date.now()) &&
@@ -3686,21 +3687,49 @@ function discoveryCatalog() {
 function followedArtists(account) {
   return Array.isArray(account?.followedCreatorIds) ? account.followedCreatorIds : [];
 }
+const MUSIC_GENRES = Object.freeze(["Pop","Electronic","House","Techno","Trance","Drum & Bass","Hip-Hop & Rap","Rock","Metal","R&B & Soul","Jazz","Classical","Ambient","Cinematic","Country","Folk","Reggae","Latin","Other"]);
+function musicGenre(value) {
+  return MUSIC_GENRES.includes(value) ? value : "";
+}
+function songOwner(song) { return song.ownerId || song.uploadedBy; }
+function genreOf(song) { return musicGenre(song.genre); }
+function recommendationMix(candidates, score, rank, limit=20) {
+  const ranked=candidates.map(song=>({song,score:score(song)}))
+    .sort((a,b)=>b.score-a.score||rank(a.song,b.song));
+  // Prioritize different artists, then fill unused slots with remaining tracks.
+  const selected=[], deferred=[], counts=new Map();
+  for(const {song} of ranked) {
+    const owner=songOwner(song), count=counts.get(owner)||0;
+    if(count>=2) { deferred.push(song); continue; }
+    counts.set(owner,count+1); selected.push(song);
+    if(selected.length===limit) return selected;
+  }
+  return selected.concat(deferred.slice(0,limit-selected.length));
+}
 app.get("/api/discovery", optionalAuth, async (request,response) => {
   const {accounts,tracks} = discoveryCatalog();
   const following = new Set(followedArtists(request.user));
   const query = sanitizeText(request.query.q,80).toLowerCase();
-  const lightweight = request.query.mode === "following" || request.query.mode === "artists" || Boolean(query);
-  const liked = lightweight ? [] : tracks.filter(song => (song.likedBy || []).includes(request.user?.id));
-  const likedCreators = new Set(liked.map(song => song.ownerId || song.uploadedBy));
+  const genre = musicGenre(request.query.genre);
+  if(request.query.genre && !genre && request.query.genre!=="untagged") return response.status(400).json({error:"Unknown genre."});
+  const relatedId=typeof request.query.related==="string"?request.query.related:"";
+  const related=relatedId?tracks.find(song=>song.id===relatedId):null;
+  if(relatedId&&!related) return response.status(404).json({error:"Track unavailable."});
+  const browse=Boolean(genre || request.query.genre==="untagged" || related);
+  const lightweight = request.query.mode === "following" || request.query.mode === "artists" || Boolean(query) || browse;
+  const liked = lightweight || !request.user ? [] : tracks.filter(song => (song.likedBy || []).includes(request.user.id) && songOwner(song)!==request.user.id);
+  const likedCreators = new Set(liked.map(songOwner));
   const likedCategories = new Set(liked.flatMap(song => song.categoryIds || []));
-  const counts = new Map();
-  const followerCounts = new Map();
+  const likedGenres = new Set(liked.map(genreOf).filter(Boolean));
+  const counts = new Map(), genreCounts=new Map(), followerCounts = new Map(), likes=new Map();
   for (const account of accounts) if (!account.banned)
     for (const id of new Set(followedArtists(account))) followerCounts.set(id,(followerCounts.get(id)||0)+1);
   for (const song of tracks) {
-    const id=song.ownerId || song.uploadedBy;
+    const id=songOwner(song);
     counts.set(id,(counts.get(id)||0)+1);
+    const g=genreOf(song)||"untagged";
+    genreCounts.set(g,(genreCounts.get(g)||0)+1);
+    likes.set(song.id,new Set((song.likedBy||[]).filter(id=>id!==songOwner(song))).size);
   }
   const recent = new Map();
   if (postgres && !lightweight) {
@@ -3710,23 +3739,51 @@ app.get("/api/discovery", optionalAuth, async (request,response) => {
   const accountsById = new Map(accounts.map(account=>[account.id,account]));
   const serialize = song => ({...publicSong(song,request.user,accountsById), chartStreams:recent.get(song.id)||0});
   const rank = (a,b) => (recent.get(b.id)||0)-(recent.get(a.id)||0) ||
-    new Set((b.likedBy||[]).filter(id=>id!==b.ownerId)).size-new Set((a.likedBy||[]).filter(id=>id!==a.ownerId)).size ||
+    (likes.get(b.id)||0)-(likes.get(a.id)||0) ||
     Number(b.createdAt||0)-Number(a.createdAt||0) || a.id.localeCompare(b.id);
-  const score = song => (following.has(song.ownerId||song.uploadedBy)?4:0)+(likedCreators.has(song.ownerId||song.uploadedBy)?2:0)+(song.categoryIds||[]).some(id=>likedCategories.has(id));
+  const score = song => (following.has(songOwner(song))?5:0)+(likedCreators.has(songOwner(song))?3:0)+
+    (likedGenres.has(genreOf(song))?3:0)+((song.categoryIds||[]).some(id=>likedCategories.has(id))?2:0);
+  const reason = song => following.has(songOwner(song))?"Artist you follow":likedCreators.has(songOwner(song))?"Artist you like":
+    likedGenres.has(genreOf(song))?"Genre you like":(song.categoryIds||[]).some(id=>likedCategories.has(id))?"Similar category":"Popular or recent on D50";
   const page=Math.max(1,Math.min(10000,Number.parseInt(request.query.page,10)||1)), limit=24;
+  const trackPage=Math.max(1,Math.min(10000,Number.parseInt(request.query.trackPage,10)||1)), trackLimit=20;
   const artists = accounts.filter(account=>!account.banned && (counts.has(account.id)||account.creatorProfile))
     .map(account=>({...creatorProfile(account),tracks:counts.get(account.id)||0,followers:followerCounts.get(account.id)||0,following:following.has(account.id)}))
     .filter(artist=>!query || artist.name.toLowerCase().includes(query))
     .sort((a,b)=>b.followers-a.followers || b.tracks-a.tracks || a.id.localeCompare(b.id));
+  const relatedCategories=new Set(related?.categoryIds||[]);
+  const relatedScore=song=>(songOwner(song)===songOwner(related)?3:0)+(genreOf(related)&&genreOf(song)===genreOf(related)?5:0)+
+    ((song.categoryIds||[]).some(id=>relatedCategories.has(id))?2:0);
+  const matching=browse||query?tracks.filter(song=>{
+    if(related && (song.id===related.id||!relatedScore(song))) return false;
+    if(genre && genreOf(song)!==genre) return false;
+    if(request.query.genre==="untagged" && genreOf(song)) return false;
+    return !query || [song.title,creatorProfile(accountsById.get(songOwner(song)))?.name,genreOf(song)].some(value=>String(value||"").toLowerCase().includes(query));
+  }).sort((a,b)=>(related?relatedScore(b)-relatedScore(a):0)||rank(a,b)):[];
+  const recommendations=lightweight?[]:recommendationMix(tracks.filter(song=>!request.user||(!(song.likedBy||[]).includes(request.user.id)&&songOwner(song)!==request.user.id)),score,rank);
   response.setHeader("Cache-Control","private, no-store");
   response.json({
     artists:artists.slice((page-1)*limit,page*limit),hasMore:artists.length>page*limit,
     following:artists.filter(artist=>artist.following),
+    genres:[...MUSIC_GENRES,"untagged"].map(name=>({name,count:genreCounts.get(name)||0})),
+    relatedTitle:related?.title||"",
     charts:lightweight?[]:[...tracks].sort(rank).slice(0,20).map(serialize),
-    newFromFollowing:lightweight?[]:tracks.filter(song=>following.has(song.ownerId||song.uploadedBy)).sort((a,b)=>b.createdAt-a.createdAt).slice(0,20).map(serialize),
-    recommended:lightweight?[]:[...tracks].filter(song=>!(song.likedBy||[]).includes(request.user?.id)).sort((a,b)=>score(b)-score(a)||rank(a,b)).slice(0,20).map(serialize),
-    searchTracks:query?tracks.map(song=>({song,artist:accountsById.get(song.ownerId||song.uploadedBy)})).filter(({song,artist})=>String(song.title||"").toLowerCase().includes(query)||creatorProfile(artist)?.name.toLowerCase().includes(query)).slice(0,50).map(({song})=>serialize(song)):[]
+    newFromFollowing:lightweight?[]:tracks.filter(song=>following.has(songOwner(song))).sort((a,b)=>b.createdAt-a.createdAt).slice(0,20).map(serialize),
+    recommended:recommendations.map(song=>({...serialize(song),recommendationReason:reason(song)})),
+    searchTracks:matching.slice((trackPage-1)*trackLimit,trackPage*trackLimit).map(serialize),
+    hasMoreTracks:matching.length>trackPage*trackLimit
   });
+});
+app.patch("/api/songs/:id/genre", auth, async (request,response)=>{
+  const items=readSongs();
+  const song=items.find(item=>item.id===request.params.id);
+  if(!song || request.user.banned || (songOwner(song)!==request.user.id&&!isMasterAdmin(request.user)))
+    return response.status(404).json({error:"Track unavailable."});
+  if(typeof request.body.genre!=="string" || (request.body.genre!==""&&!musicGenre(request.body.genre)))
+    return response.status(400).json({error:"Choose a valid genre."});
+  song.genre=musicGenre(request.body.genre);
+  await writeSongs(items);
+  response.json(publicSong(song,request.user));
 });
 app.post("/api/creators/:id/follow", auth, async (request,response) => {
   const {accounts,tracks}=discoveryCatalog();
@@ -4258,6 +4315,10 @@ app.post(
       await removeUploadedFiles(request.files);
       return response.status(400).json({ error: "Confirm AI involvement and your rights to share the track." });
     }
+    if(request.body.genre && !musicGenre(request.body.genre)) {
+      await removeUploadedFiles(request.files);
+      return response.status(400).json({error:"Choose a valid genre."});
+    }
     const audioFile = request.files?.song?.[0];
     const coverFile = request.files?.cover?.[0];
     if (!audioFile)
@@ -4351,6 +4412,7 @@ app.post(
       uploaderName: creatorProfile(request.user).name,
       aiGenerated: true,
       aiTool: sanitizeText(request.body.aiTool, 80),
+      genre: musicGenre(request.body.genre),
       rightsConfirmedAt: Date.now(),
       categoryIds: categoryValidation.categoryIds,
       likedBy: [],
