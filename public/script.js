@@ -3534,16 +3534,53 @@ function renderApprovedAffiliates(affiliates) {
     const email = document.createElement("small");
     email.textContent = affiliate.email;
     const code = document.createElement("strong");
-    code.textContent = `Code: ${affiliate.code} · Referrals: ${affiliate.referralCount}`;
+    code.textContent = `Code: ${affiliate.code || "Deactivated"} · Referrals: ${affiliate.referralCount}`;
     const earnings = document.createElement("small");
-    earnings.textContent = `Estimated unpaid commission: ${((affiliate.earnings?.estimatedUnpaidOre || 0) / 100).toFixed(2)} DKK · payouts not enabled`;
+    const money = (ore = 0) => `${(ore / 100).toFixed(2)} DKK`;
+    const ledger = affiliate.earnings;
+    earnings.textContent = `Unpaid: ${money(ledger?.estimatedUnpaidOre)} · Paid: ${money(ledger?.paidOre)}`;
     details.append(heading, email, code, earnings);
+    if (ledger?.adjustmentOre) {
+      const warning = document.createElement("p");
+      warning.textContent = `Refund after payout: ${money(ledger.adjustmentOre)} to reconcile manually.`;
+      details.append(warning);
+    }
+    for (const entry of ledger?.entries || []) {
+      const line = document.createElement("div");
+      const approved = entry.approvedAmount === entry.commissionAmount;
+      line.textContent = `${new Date(entry.createdAt).toLocaleDateString()} · ${entry.sessionId.slice(-12)} · ${entry.paidAmount ? `Paid ${money(entry.paidAmount)} · Ref: ${entry.paymentReference}` : !entry.commissionAmount ? "Refunded" : `${money(entry.commissionAmount)} · ${approved ? "Approved, unpaid" : "Needs review"}`}`;
+      details.append(line);
+      if (!ledger.manualReview || entry.paidAmount || !entry.commissionAmount) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = approved ? "Record manual payment" : "Approve commission";
+      line.append(" ", button);
+      button.onclick = async () => {
+        const reference = approved ? prompt(`Only record this after paying ${money(entry.commissionAmount)} outside D50. Enter the payment reference:`)?.trim() : "";
+        if (approved && !reference) return;
+        button.disabled = true;
+        try {
+          const response = await apiFetch("/api/admin/affiliate/commission", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: approved ? "paid" : "approve", sessionId: entry.sessionId, amount: entry.commissionAmount, reference }),
+          });
+          if (!response.ok) alert((await response.json()).error || "Could not save commission.");
+          await loadAdminHub();
+        } catch {
+          alert("Could not confirm the change. Refresh before trying again.");
+        } finally {
+          button.disabled = false;
+        }
+      };
+    }
     const actions = document.createElement("div");
     actions.className = "affiliate-application-actions";
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "reject-affiliate";
     remove.textContent = "Delete code & reset count";
+    remove.hidden = !affiliate.code;
     remove.onclick = async () => {
       if (!confirm(`Deactivate ${affiliate.code} for ${affiliate.email} and reset ${affiliate.referralCount} referrals to 0? This cannot be undone.`)) return;
       remove.disabled = true;
