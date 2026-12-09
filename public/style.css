@@ -5370,19 +5370,20 @@ footer.player-footer .now span .playback-notice { white-space:normal; display:bl
 .sleep-timer select { background:#251d35;color:#fff;border:1px solid #675687;border-radius:10px;padding:10px; }
 .sleep-timer small { width:100%;text-align:center;color:#bdb1d4; }
 
-/* V14 compact song actions: expand inside the list or shelf, never clip a popover. */
-.song-actions { position:relative; display:block; min-width:0; margin-top:6px; }
-.song-actions summary { display:inline-flex; align-items:center; justify-content:center; cursor:pointer; min-width:34px; min-height:30px; border:1px solid #615478; border-radius:8px; color:#a9e8ff; background:#211a32; font-size:20px; list-style:none; }
-.song-actions summary::-webkit-details-marker { display:none; }
-.song-actions-panel { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px; margin-top:6px; border:1px solid #615478; border-radius:10px; background:#211a32; }
-.song-actions-panel button,.song-actions-panel select { max-width:100%; font-size:12px; padding:5px 8px; white-space:normal; }
-.song-actions-panel .queue-injector { display:flex!important; flex-wrap:wrap; width:100%; }
-.song-actions-panel .queue-injector button { min-width:26px; }
+/* Compact anchored menu, outside all scrollable cards. */
+.song-actions { display:block; min-width:0; margin-top:6px; }
+.song-actions-trigger { display:inline-flex; align-items:center; justify-content:center; cursor:pointer; min-width:34px; min-height:30px; border:1px solid #615478; border-radius:8px; color:#a9e8ff; background:#211a32; font-size:20px; }
+.song-actions-panel { position:fixed; z-index:10010; width:min(248px,calc(100vw - 16px)); max-height:calc(100dvh - 16px); overflow:auto; box-sizing:border-box; display:flex; flex-direction:column; gap:7px; padding:12px; border:1px solid #615478; border-radius:12px; background:#211a32; color:#fff; box-shadow:0 10px 30px #0009; }
+.song-action-title { font-size:13px; overflow-wrap:anywhere; }
+.song-actions-panel > button,.song-actions-panel select { width:100%; font-size:13px; text-align:left; padding:9px; white-space:normal; background:#30243f; color:#f7f4ff; border:1px solid #615478; border-radius:8px; }
+.song-actions-panel label { display:grid; gap:4px; font-size:11px; color:#c8bfd9; }
+.song-actions-panel .queue-injector { display:flex!important; flex-wrap:nowrap; width:100%; box-sizing:border-box; gap:4px; }
+.song-actions-panel .queue-injector button { flex:1; min-width:24px; }
 .row.compact-song-row { grid-template-columns:34px 42px minmax(0,1fr) 42px; gap:8px; }
 .row.compact-song-row.has-account-shortcut { grid-template-columns:34px 42px minmax(0,1fr) 42px 34px; }
 .row.compact-song-row > span { min-width:0; overflow-wrap:anywhere; }
 .row.compact-song-row > .heart { grid-column:4; }
-.row.compact-song-row .song-actions-panel { max-width:100%; }
+
 .admin-catalog-controls { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin:12px 0; }
 .admin-catalog-controls[hidden] { display:none; }
 .admin-catalog-controls label { display:grid; flex:1 1 220px; gap:5px; }
@@ -5407,3 +5408,5 @@ footer.player-footer .now span .playback-notice { white-space:normal; display:bl
 .home-genre-card b { font-size:19px; }
 .home-artist-card:hover,.home-genre-card:hover { border-color:#67d9f4; }
 @media(max-width:767px){.home-artist-card,.home-genre-card{flex-basis:140px;}.home-artist-avatar{width:78px;height:78px;}.home-genre-card{min-height:110px;}}
+
+#playlistPickerSong { font-weight:700; color:#8de7ff; }

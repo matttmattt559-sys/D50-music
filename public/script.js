@@ -281,6 +281,7 @@ const audio = $("#audio"),
       ? Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0")
       : "0:00";
 function view(id) {
+  closeSongActionMenu();
   if (id === "upload" && !user) return showAuth(true);
   $$("main > section").forEach((x) => (x.hidden = x.id !== id));
   if (id === "upload") { renderUploadedSongsManager(); if(user?.adminMode==="master")loadAdminCatalog(); maybeShowUploadWarning(); }
@@ -1161,7 +1162,7 @@ $("#recentHistoryToggle").onchange=async event=>{
 };
 $("#clearRecentlyPlayed").onclick=async()=>{if(!confirm("Clear your recently played history?"))return;try{await playlistApi("/api/library/recent","DELETE");loadPersonalLibrary();}catch(error){alert(error.message);}};
 function appendPlaylistAction(element,song,inside=false){
-  const button=document.createElement("button");button.type="button";button.className="playlist-add";button.textContent=inside&&activePlaylist?.own?"Remove from playlist":"+ Playlist";
+  const button=document.createElement("button");button.type="button";button.className="playlist-add";button.textContent=inside&&activePlaylist?.own?"Remove from playlist":"Save to a playlist";
   button.onclick=async event=>{
     event.stopPropagation();
     if(!user)return showAccountGate();
@@ -1169,18 +1170,21 @@ function appendPlaylistAction(element,song,inside=false){
       try{await playlistApi("/api/playlists/"+activePlaylist.id,"PATCH",{action:"remove",songId:song.id});await openPlaylist(activePlaylist.id);}catch(error){alert(error.message);}return;
     }
     try{
+      const owner=user.id;
       const lists=await playlistApi("/api/playlists");
+      if(user?.id!==owner)return;
       // A native select dialog provides named choices rather than asking for an ID.
       const dialog=$("#playlistPicker");const select=$("#playlistPickerSelect");
       select.replaceChildren(new Option("Create a new playlist","new"),...lists.map(list=>new Option(list.name,list.id)));
-      dialog.hidden=false;
+      $("#playlistPickerSong").textContent=song.title;
+      dialog.hidden=false;select.focus();
       $("#playlistPickerConfirm").onclick=async()=>{
         const choice=select.value;dialog.hidden=true;
         try{
           const list=choice==="new"?await createPlaylist():{id:choice};
           if(!list)return;
           await playlistApi("/api/playlists/"+list.id,"PATCH",{action:"add",songId:song.id});
-          button.textContent="Added ✓";setTimeout(()=>{button.textContent="+ Playlist";},1800);
+          button.textContent="Added ✓";setTimeout(()=>{button.textContent="Save to a playlist";},1800);
           if(!$("#library").hidden)loadPersonalLibrary();
         }catch(error){alert(error.message);}
       };
@@ -1318,19 +1322,60 @@ async function openSharedSong(id){
     rows($("#sharedSongTrack"),[song]);
   }catch(error){if(request===sharedSongRequest)$("#sharedSongStatus").textContent=error.message;}
 }
+let openSongActionMenu=null;
+function closeSongActionMenu(restoreFocus=false) {
+  if(!openSongActionMenu)return;
+  const {anchor,panel}=openSongActionMenu;
+  openSongActionMenu=null;
+  panel.remove();
+  anchor.setAttribute("aria-expanded","false");
+  anchor.removeAttribute("aria-controls");
+  if(restoreFocus&&anchor.isConnected)anchor.focus({preventScroll:true});
+}
+function positionSongActionMenu(){
+  if(!openSongActionMenu)return;
+  const {anchor,panel}=openSongActionMenu;
+  if(!anchor.isConnected){closeSongActionMenu();return;}
+  const rect=anchor.getBoundingClientRect(),gap=8;
+  if(rect.bottom<0||rect.top>window.innerHeight||rect.right<0||rect.left>innerWidth){closeSongActionMenu();return;}
+  const width=panel.offsetWidth,height=panel.offsetHeight;
+  panel.style.left=Math.max(gap,Math.min(rect.left,innerWidth-width-gap))+"px";
+  panel.style.top=Math.max(gap,Math.min(rect.bottom+gap+height<=innerHeight?rect.bottom+gap:rect.top-height-gap,innerHeight-height-gap))+"px";
+}
+document.addEventListener("pointerdown",event=>{
+  if(openSongActionMenu&&!openSongActionMenu.panel.contains(event.target)&&!openSongActionMenu.anchor.contains(event.target))closeSongActionMenu();
+},true);
+document.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&openSongActionMenu){event.preventDefault();closeSongActionMenu(true);}
+});
+window.addEventListener("resize",positionSongActionMenu);
+document.addEventListener("scroll",event=>{
+  if(openSongActionMenu&&!openSongActionMenu.panel.contains(event.target))closeSongActionMenu();
+},true);
 function createSongActions(song, categoryPicker=null, deleteButton=null, inPlaylist=false) {
-  const details=document.createElement("details");details.className="song-actions";
-  const summary=document.createElement("summary");summary.textContent="⋯";summary.setAttribute("aria-label","More actions for "+song.title);
-  const panel=document.createElement("div");panel.className="song-actions-panel";
-  panel.append(createQueueInjector(song));
-  if(categoryPicker&&!categoryPicker.hidden)panel.append(categoryPicker);
-  appendPlaylistAction(panel,song,inPlaylist);appendSongShare(panel,song);
-  const similar=document.createElement("button");similar.type="button";similar.textContent="Find similar songs";similar.onclick=()=>openSimilarSongs(song);panel.append(similar);
-  if(deleteButton&&!deleteButton.hidden)panel.append(deleteButton);
-  details.append(summary,panel);
-  details.addEventListener("click",event=>{event.stopPropagation();if(event.target.closest("button")&&!event.target.closest(".queue-injector"))details.open=false;});
-  details.addEventListener("toggle",()=>{if(details.open)for(const other of document.querySelectorAll(".song-actions[open]"))if(other!==details)other.open=false;});
-  return details;
+  const wrapper=document.createElement("div");wrapper.className="song-actions";
+  const anchor=document.createElement("button");anchor.type="button";anchor.className="song-actions-trigger";anchor.textContent="⋯";
+  anchor.setAttribute("aria-label","More actions for "+song.title);anchor.setAttribute("aria-expanded","false");
+  anchor.onclick=event=>{
+    event.stopPropagation();
+    if(openSongActionMenu?.anchor===anchor){closeSongActionMenu(true);return;}
+    closeSongActionMenu();
+    const panel=document.createElement("div");panel.id="songActionPopover";panel.className="song-actions-panel";panel.setAttribute("role","group");panel.setAttribute("aria-label","Actions for "+song.title);
+    const title=document.createElement("strong");title.className="song-action-title";title.textContent=song.title;panel.append(title);
+    const queueMenu=createQueueInjector(song);
+    queueMenu.querySelectorAll("button").forEach(button=>{button.addEventListener("click",()=>closeSongActionMenu(true));});
+    panel.append(queueMenu);
+    if(categoryPicker&&!categoryPicker.hidden){const label=document.createElement("label");label.textContent="Assign category";label.append(categoryPicker);panel.append(label);}
+    appendPlaylistAction(panel,song,inPlaylist);appendSongShare(panel,song);
+    const similar=document.createElement("button");similar.type="button";similar.textContent="Find similar songs";similar.onclick=()=>openSimilarSongs(song);panel.append(similar);
+    if(deleteButton&&!deleteButton.hidden)panel.append(deleteButton);
+    panel.addEventListener("click",event=>{event.stopPropagation();if(event.target.closest("button"))closeSongActionMenu(true);});
+    document.body.append(panel);openSongActionMenu={anchor,panel};
+    anchor.setAttribute("aria-expanded","true");anchor.setAttribute("aria-controls","songActionPopover");positionSongActionMenu();
+    panel.querySelector("button")?.focus({preventScroll:true});
+  };
+  wrapper.onclick=event=>event.stopPropagation();
+  wrapper.append(anchor);return wrapper;
 }
 function appendSongShare(element,song){
   const button=document.createElement("button");button.type="button";button.className="playlist-add song-share";button.textContent="Share";button.setAttribute("aria-label","Share "+song.title);
@@ -1350,6 +1395,7 @@ function openInitialArtist() {
   openCreator(id);
 }
 function rows(el, list) {
+  closeSongActionMenu();
   el.innerHTML = "";
   list.forEach((s) => {
     let r = document.createElement("div");
@@ -1624,6 +1670,7 @@ function renderFreeUploadCapacity() {
   );
 }
 function render() {
+  closeSongActionMenu();
   renderLibrary();
   renderCategoryRankings();
   renderHomeSongRows();
@@ -2238,6 +2285,7 @@ function createHomeSongCard(song, rowSongs, scopeName) {
   return card;
 }
 function renderHomeSongRows(appendRecent = false) {
+  closeSongActionMenu();
   const container = $("#homeSongRows");
   const previous = new Map([...container.children].map(shelf => [shelf.dataset.shelfId, shelf]));
   const fragment = document.createDocumentFragment();

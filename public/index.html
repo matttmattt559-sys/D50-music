@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261209-home-discovery-49" />
+    <link rel="stylesheet" href="style.css?v=20261209-song-menu-50" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -777,7 +777,7 @@
       <div class="sleep-timer"><label for="sleepTimerChoice">Sleep timer</label><select id="sleepTimerChoice"><option value="off">Off</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="end">End of current song</option></select><small id="sleepTimerStatus">Sleep timer off</small></div>
       <div class="playlist-buttons"><button id="expandedShuffle" type="button">Shuffle</button><button id="expandedLike" type="button">♡ Like</button><button id="expandedShare" type="button">Share song</button><button id="expandedSimilar" type="button">Find similar songs</button></div>
     </section>
-    <section id="playlistPicker" class="d50-cookie-banner" aria-label="Add song to playlist" hidden><h2>Add to playlist</h2><label>Playlist<select id="playlistPickerSelect"></select></label><button id="playlistPickerConfirm" type="button">Add track</button><button id="playlistPickerClose" type="button">Cancel</button></section>
+    <section id="playlistPicker" class="d50-cookie-banner" aria-label="Add song to playlist" hidden><h2>Save to a playlist</h2><p id="playlistPickerSong"></p><p>A playlist is your own collection of songs. Find your saved collections in Your Library.</p><label>Choose a playlist<select id="playlistPickerSelect"></select></label><button id="playlistPickerConfirm" type="button">Add track</button><button id="playlistPickerClose" type="button">Cancel</button></section>
     <section id="cookieBanner" class="d50-cookie-banner" aria-label="Cookie settings" hidden>
       <h2>Your privacy on D50</h2>
       <p>Essential storage keeps login and free listening access working. Optional settings remember your layout and help creators measure listening. No advertising cookies are included in this app.</p>
@@ -796,6 +796,6 @@
       <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
     </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261209-home-discovery-49"></script>
+    <script src="script.js?v=20261209-song-menu-50"></script>
   </body>
 </html>
