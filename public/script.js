@@ -839,6 +839,7 @@ async function openCreator(id) {
       $("#creatorProfileForm").hidden = false;
       $("#creatorAnalytics").hidden = false;
       loadCreatorAnalytics();
+      loadCreatorEarnings(id);
     }
     rows($("#creatorSongs"), creatorTracks);
   } catch (error) {
@@ -846,6 +847,23 @@ async function openCreator(id) {
     $("#creatorName").textContent = "Artist unavailable";
     $("#creatorMessage").textContent = error.message;
   }
+}
+const creatorMoney = ore => (ore / 100).toFixed(2) + " DKK";
+async function loadCreatorEarnings(owner) {
+  const panel = $("#creatorMusicEarnings");
+  panel.replaceChildren();
+  try {
+    const response = await apiFetch("/api/creator/earnings", { cache: "no-store" });
+    const data = await response.json();
+    if (user?.id !== owner || creatorId !== owner) return;
+    if (!response.ok) throw new Error(data.error || "Earnings unavailable.");
+    panel.textContent = data.length ? "" : "No monthly revenue pools have been published for you yet.";
+    for (const award of data) {
+      const line = document.createElement("p");
+      line.textContent = `${award.month} · ${award.streams} streams · ${creatorMoney(award.amount_ore)} · ${award.paid_at ? "Paid" : award.approved_at ? "Approved, awaiting payment" : "Pending review"}`;
+      panel.append(line);
+    }
+  } catch (error) { if (user?.id === owner && creatorId === owner) panel.textContent = error.message; }
 }
 let analyticsRequest = 0;
 async function loadCreatorAnalytics() {
@@ -3905,6 +3923,79 @@ function renderAdminEarnings(data, error) {
     panel.append(line);
   }
 }
+async function renderCreatorPoolAdmin() {
+  const panel = $("#creatorPoolPanel");
+  if (!panel || user?.adminMode !== "master") return;
+  panel.replaceChildren();
+  const help = document.createElement("p");
+  help.textContent = "Set a funded budget in DKK for a completed UTC month. Only published AI-declared tracks with rights confirmation count. Preview before publishing. No funds are transferred.";
+  const month = document.createElement("input");
+  month.type = "month";
+  const last = new Date(); last.setUTCDate(1); last.setUTCMonth(last.getUTCMonth()-1);
+  month.value = last.toISOString().slice(0,7); month.max = month.value;
+  month.setAttribute("aria-label","Revenue month");
+  const amount = document.createElement("input");
+  amount.type = "number"; amount.min = "0.01"; amount.step = "0.01";
+  amount.placeholder = "Pool budget in DKK"; amount.setAttribute("aria-label","Pool budget in DKK");
+  const preview = document.createElement("button"); preview.type = "button"; preview.textContent = "Preview distribution";
+  const result = document.createElement("div");
+  const history = document.createElement("div");
+  panel.append(help,month,amount,preview,result,history);
+  const post = async (path,body) => {
+    const response = await apiFetch("/api/admin/creator-pools/" + path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not save.");
+    return data;
+  };
+  preview.onclick = async () => {
+    result.replaceChildren(); preview.disabled = true;
+    const budgetOre = Math.round(Number(amount.value)*100);
+    const config = {month:month.value,budgetOre};
+    try {
+      const data = await post("preview",config);
+      if (!data.awards.length) { result.textContent = "No eligible streams."; return; }
+      for (const award of data.awards) {
+        const line = document.createElement("p"); line.textContent = `${award.name} · ${award.streams} streams · ${creatorMoney(award.amountOre)}`; result.append(line);
+      }
+      const publish = document.createElement("button"); publish.type="button"; publish.textContent = `Publish ${creatorMoney(budgetOre)} for ${config.month}`;
+      publish.onclick = async () => {
+        if (!confirm("Publish this fixed distribution? Confirm the budget is funded and rights, refunds, taxes and fraud have been reviewed.")) return;
+        publish.disabled = true;
+        try { await post("publish",{...config,fingerprint:data.fingerprint}); await renderCreatorPoolAdmin(); }
+        catch(error) { alert(error.message); publish.disabled=false; }
+      };
+      result.append(publish);
+    } catch(error) { result.textContent=error.message; }
+    finally { preview.disabled=false; }
+  };
+  month.onchange = amount.oninput = () => result.replaceChildren();
+  try {
+    const response = await apiFetch("/api/admin/creator-pools",{cache:"no-store"});
+    const data = await response.json();
+    if (user?.adminMode !== "master") return;
+    if (!response.ok) throw new Error(data.error);
+    history.textContent = data.length ? "" : "No published pools yet.";
+    for (const award of data) {
+      const row = document.createElement("div"); row.className="admin-hub-item";
+      const label = document.createElement("p");
+      label.textContent = `${award.month} · ${award.name} (${award.email}) · ${creatorMoney(award.amount_ore)} · ${award.paid_at ? "Paid · " + award.payment_reference : award.approved_at ? "Approved" : "Pending review"}`;
+      row.append(label);
+      if (!award.paid_at && award.amount_ore > 0 && (award.eligible || award.approved_at)) {
+        const button = document.createElement("button"); button.type="button";
+        button.textContent = award.approved_at ? "Record manual payment" : "Approve award";
+        button.onclick = async () => {
+          const reference = award.approved_at ? prompt("Only record after paying outside D50. Payment reference:")?.trim() : "";
+          if (award.approved_at && !reference) return;
+          button.disabled=true;
+          try { await post("decision",{month:award.month,creatorId:award.creator_id,amountOre:award.amount_ore,action:award.approved_at?"paid":"approve",reference}); await renderCreatorPoolAdmin(); }
+          catch(error) { alert(error.message); button.disabled=false; }
+        };
+        row.append(button);
+      }
+      history.append(row);
+    }
+  } catch(error) { history.textContent=error.message || "Could not load awards."; }
+}
 async function loadAdminHub() {
   if (user?.adminMode !== "master") return;
   $("#adminHubMessage").textContent = "Loading…";
@@ -3948,6 +4039,7 @@ async function loadAdminHub() {
   );
   renderApprovedAffiliates(Array.isArray(approvedAffiliates) ? approvedAffiliates : []);
   renderAdminEarnings(earnings, earningsResponse.ok ? "" : earnings.error || "Earnings could not be loaded.");
+  renderCreatorPoolAdmin();
   if (managerAccountFilter?.id) {
     const selectedBan = (bansData.bannedUsers || []).find(
       (account) => account.id === managerAccountFilter.id,

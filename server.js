@@ -565,6 +565,16 @@ async function initializePostgresSchema() {
   )`);
   await postgres.query("CREATE INDEX IF NOT EXISTS creator_listens_lookup_idx ON creator_listens (creator_id, listened_at)");
   await postgres.query("CREATE INDEX IF NOT EXISTS creator_listens_dedupe_idx ON creator_listens (listener_id, song_id, listened_at)");
+  await postgres.query(`CREATE TABLE IF NOT EXISTS creator_pool_periods (
+    month TEXT PRIMARY KEY, budget_ore INTEGER NOT NULL CHECK (budget_ore > 0),
+    published_by TEXT NOT NULL, published_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  await postgres.query(`CREATE TABLE IF NOT EXISTS creator_pool_awards (
+    month TEXT NOT NULL REFERENCES creator_pool_periods(month), creator_id TEXT NOT NULL,
+    streams INTEGER NOT NULL, amount_ore INTEGER NOT NULL CHECK(amount_ore >= 0),
+    approved_at TIMESTAMPTZ, approved_by TEXT, paid_at TIMESTAMPTZ, paid_by TEXT, payment_reference TEXT,
+    PRIMARY KEY(month, creator_id)
+  )`);
   await postgres.query(`CREATE TABLE IF NOT EXISTS affiliate_commissions (
     session_id TEXT PRIMARY KEY,
     payment_intent_id TEXT,
@@ -2890,6 +2900,103 @@ app.get("/api/admin/affiliate/approved", auth, masterOnly, async (_request, resp
   }))));
 });
 
+// Monthly budgets are explicitly funded by the operator; they are not Stripe balances.
+function creatorPoolMonth(month) {
+  if (typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return null;
+  const start = new Date(month + "-01T00:00:00Z");
+  const end = new Date(start); end.setUTCMonth(end.getUTCMonth() + 1);
+  if (!Number.isFinite(+start) || +end > Date.now() || +start < Date.now() - 89 * 86400000) return null;
+  return { start, end };
+}
+function allocateCreatorPool(rows, budget) {
+  const total = rows.reduce((sum, row) => sum + BigInt(row.streams), 0n);
+  if (!total) return [];
+  const awards = rows.map(row => {
+    const share = BigInt(budget) * BigInt(row.streams);
+    return { creatorId: row.creator_id, streams: Number(row.streams), amountOre: Number(share / total), remainder: share % total };
+  });
+  awards.sort((a,b) => a.remainder === b.remainder ? a.creatorId.localeCompare(b.creatorId) : a.remainder > b.remainder ? -1 : 1);
+  let leftover = budget - awards.reduce((sum, row) => sum + row.amountOre, 0);
+  for (const row of awards) if (leftover > 0) { row.amountOre++; leftover--; }
+  return awards.map(({remainder, ...row}) => row);
+}
+function creatorPoolRequest(body) {
+  const period = creatorPoolMonth(body.month);
+  const budget = body.budgetOre;
+  return period && Number.isSafeInteger(budget) && budget > 0 && budget <= 100000000 ? { ...period, budget, month: body.month } : null;
+}
+async function creatorPoolPreview(client, config) {
+  const accounts = readUsers();
+  const eligible = readSongs().filter(song => song.status === "approved" && song.aiGenerated === true && song.rightsConfirmedAt &&
+    (song.ownerId || song.uploadedBy) && accounts.some(account => account.id === (song.ownerId || song.uploadedBy) && !account.banned));
+  const rows = await client.query(`SELECT creator_id, COUNT(*)::int AS streams FROM creator_listens
+    WHERE listened_at >= $1 AND listened_at < $2 AND song_id = ANY($3::text[]) GROUP BY creator_id ORDER BY creator_id`,
+    [config.start, config.end, eligible.map(song => song.id)]);
+  const awards = allocateCreatorPool(rows.rows, config.budget);
+  const fingerprint = crypto.createHash("sha256").update(JSON.stringify([config.month, config.budget, awards])).digest("hex");
+  return { awards, fingerprint };
+}
+app.post("/api/admin/creator-pools/preview", auth, masterOnly, async (request, response) => {
+  const config = creatorPoolRequest(request.body || {});
+  if (!postgres || !config) return response.status(400).json({ error: "Enter a completed UTC month within the retained 90-day history and a positive budget." });
+  if ((await postgres.query("SELECT 1 FROM creator_pool_periods WHERE month=$1", [config.month])).rowCount)
+    return response.status(409).json({ error: "This month already has a published pool." });
+  const result = await creatorPoolPreview(postgres, config);
+  response.json({ ...result, awards: result.awards.map(row => ({ ...row, name: creatorProfile(readUsers().find(user => user.id === row.creatorId))?.name || "D50 Artist" })) });
+});
+app.post("/api/admin/creator-pools/publish", auth, masterOnly, async (request, response) => {
+  const config = creatorPoolRequest(request.body || {});
+  if (!postgres || !config) return response.status(400).json({ error: "Invalid pool." });
+  const client = await postgres.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await creatorPoolPreview(client, config);
+    if (!result.awards.length || result.fingerprint !== request.body.fingerprint) {
+      await client.query("ROLLBACK");
+      return response.status(409).json({ error: "No eligible streams or the preview changed. Preview again." });
+    }
+    const inserted = await client.query("INSERT INTO creator_pool_periods(month,budget_ore,published_by) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING month", [config.month, config.budget, request.user.id]);
+    if (!inserted.rowCount) {
+      await client.query("ROLLBACK");
+      return response.status(409).json({ error: "This month is already published." });
+    }
+    for (const row of result.awards)
+      await client.query("INSERT INTO creator_pool_awards(month,creator_id,streams,amount_ore) VALUES($1,$2,$3,$4)", [config.month,row.creatorId,row.streams,row.amountOre]);
+    await client.query("COMMIT");
+    response.json({ ok: true });
+  } catch (error) { await client.query("ROLLBACK").catch(()=>{}); throw error; }
+  finally { client.release(); }
+});
+app.get("/api/creator/earnings", auth, async (request,response) => {
+  if (!postgres) return response.status(503).json({ error: "Earnings require PostgreSQL." });
+  const result = await postgres.query("SELECT month, streams, amount_ore, approved_at, paid_at FROM creator_pool_awards WHERE creator_id=$1 ORDER BY month DESC", [request.user.id]);
+  response.setHeader("Cache-Control","no-store");
+  response.json(result.rows);
+});
+app.get("/api/admin/creator-pools", auth, masterOnly, async (_request,response) => {
+  if (!postgres) return response.status(503).json({ error: "Earnings require PostgreSQL." });
+  const result = await postgres.query("SELECT a.*, p.budget_ore FROM creator_pool_awards a JOIN creator_pool_periods p USING(month) ORDER BY month DESC, amount_ore DESC");
+  const accounts = readUsers();
+  response.json(result.rows.map(row => {
+    const account = accounts.find(user => user.id === row.creator_id);
+    return { ...row, name: creatorProfile(account)?.name || "Unavailable creator", email: account?.email || "", eligible: Boolean(account && !account.banned) };
+  }));
+});
+app.post("/api/admin/creator-pools/decision", auth, masterOnly, async (request,response) => {
+  const { month, creatorId, action, amountOre, reference } = request.body || {};
+  if (!postgres || !["approve","paid"].includes(action) || typeof month !== "string" || typeof creatorId !== "string" ||
+      !Number.isSafeInteger(amountOre) || amountOre <= 0 ||
+      (action === "paid" && (typeof reference !== "string" || !reference.trim() || reference.length > 120)))
+    return response.status(400).json({ error: "Invalid payout decision." });
+  if (action === "approve" && !readUsers().some(user => user.id === creatorId && !user.banned))
+    return response.status(409).json({ error: "Creator unavailable; review rights and eligibility." });
+  const result = action === "approve"
+    ? await postgres.query("UPDATE creator_pool_awards SET approved_at=NOW(), approved_by=$4 WHERE month=$1 AND creator_id=$2 AND amount_ore=$3 AND approved_at IS NULL AND paid_at IS NULL", [month,creatorId,amountOre,request.user.id])
+    : await postgres.query("UPDATE creator_pool_awards SET paid_at=NOW(), paid_by=$4,payment_reference=$5 WHERE month=$1 AND creator_id=$2 AND amount_ore=$3 AND approved_at IS NOT NULL AND paid_at IS NULL", [month,creatorId,amountOre,request.user.id,reference.trim()]);
+  if (!result.rowCount) return response.status(409).json({ error: "This award changed or was already recorded." });
+  response.json({ok:true});
+});
+
 app.post("/api/admin/affiliate/commission", auth, masterOnly, async (request, response) => {
   if (!postgres) return response.status(503).json({ error: "Manual payout records require PostgreSQL." });
   const { action, sessionId, amount, reference } = request.body || {};
@@ -3021,6 +3128,8 @@ const MASTER_ADMIN_UI_FRAGMENT = `
       <p class="eye">D50 PAYMENTS</p>
       <h2>Money made</h2>
       <div id="adminEarningsPanel" class="admin-hub-panel" aria-live="polite"></div>
+      <h2>Creator music revenue pool</h2>
+      <div id="creatorPoolPanel" class="admin-hub-panel"></div>
     </section>
     <section class="admin-code-generator">
       <p class="eye">SECURE ROLE MANAGEMENT</p>
