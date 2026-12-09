@@ -5397,3 +5397,13 @@ footer.player-footer .now span .playback-notice { white-space:normal; display:bl
 .home-chart-link { background:transparent; color:#8de7ff; border:1px solid #4a526d; border-radius:9px; padding:6px 10px; margin-left:auto; font-size:12px; }
 .home-chart-rank { position:absolute; top:18px; left:18px; border-radius:7px; padding:4px 8px; color:#fff; background:#171222d9; border:1px solid #8f7cc8; font-weight:800; font-size:12px; pointer-events:none; }
 .home-song-shelf .shelf-heading { flex-wrap:wrap; gap:8px; }
+
+/* V15 Home Discovery */
+.home-artist-row,.home-genre-row { display:flex; gap:14px; align-items:stretch; overflow-x:auto; padding:4px 0 12px; }
+.home-artist-card,.home-genre-card { flex:0 0 178px; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:14px; border:1px solid var(--line); border-radius:16px; background:var(--panel); color:#f7f4ff; text-align:center; overflow-wrap:anywhere; }
+.home-artist-avatar { display:grid;place-items:center; width:100px;height:100px; border-radius:50%; object-fit:cover; background:linear-gradient(145deg,#6851b1,#193b55); font-size:36px; }
+.home-artist-card small,.home-genre-card small { color:#d1cbe4; font-size:12px; }
+.home-genre-card { align-items:flex-start; text-align:left; justify-content:flex-end; min-height:130px; background:linear-gradient(150deg,var(--genre-bg),#171323); }
+.home-genre-card b { font-size:19px; }
+.home-artist-card:hover,.home-genre-card:hover { border-color:#67d9f4; }
+@media(max-width:767px){.home-artist-card,.home-genre-card{flex-basis:140px;}.home-artist-avatar{width:78px;height:78px;}.home-genre-card{min-height:110px;}}

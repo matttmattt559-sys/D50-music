@@ -62,6 +62,7 @@ let songsHaveMore = false;
 let songsPageLoading = false;
 let songCursor = null, catalogGeneration = 0;
 let homeChart = [], homeChartState = "loading", homeChartRequest = 0, chartScrollRequested = false;
+let homeDiscovery={hall:[],rising:[],gems:[],spotlights:[],gemsAvailable:false};
 let sessionToken = localStorage.getItem("d50_session") || "";
 const savedGuestListens = Number(
   localStorage.getItem("d50_guest_listens") || 0,
@@ -2257,8 +2258,12 @@ function renderHomeSongRows(appendRecent = false) {
         },
       ]
     : [
+        { id: "trending", title: "Trending AI Hits", songs: homeChart, caption:"Last 7 days · qualified streams and likes" },
         { id: "recent", title: "Recently uploaded", songs },
-        { id: "trending", title: "Trending AI Hits", songs: homeChart },
+        { id: "hall", title: "Hall of Fame", songs:homeDiscovery.hall, caption:"Most public likes of all time" },
+        { id: "rising", title: "Rising Artists", artists:homeDiscovery.rising, caption:"Creators making waves this week" },
+        { id: "gems", title: "Hidden Gems", songs:homeDiscovery.gems, caption:"Older tracks with fewer than 10 recorded qualified streams in the last 90 days" },
+        { id: "spotlights", title: "Genre Spotlights", genres:homeDiscovery.spotlights, caption:"Find your favorite sound" },
       ];
   rowsToShow.forEach((definition) => {
     const existing = previous.get(definition.id);
@@ -2281,10 +2286,8 @@ function renderHomeSongRows(appendRecent = false) {
     const title = document.createElement("h2");
     title.textContent = definition.title;
     heading.append(title);
+    if(definition.caption){const label=document.createElement("small");label.className="home-chart-caption";label.textContent=definition.caption;heading.append(label);}
     if (definition.id === "trending") {
-      const label=document.createElement("small");
-      label.className="home-chart-caption";label.textContent="Last 7 days · qualified streams and likes";
-      heading.append(label);
       const chartButton=document.createElement("button");chartButton.type="button";chartButton.className="home-chart-link";chartButton.textContent="View chart →";
       chartButton.onclick=()=>{$("#query").value="";discoveryGenre="";discoveryRelated="";chartScrollRequested=true;view("discover");};
       heading.append(chartButton);
@@ -2304,27 +2307,39 @@ function renderHomeSongRows(appendRecent = false) {
       heading.append(close);
     }
     const row = document.createElement("div");
-    row.className = `cards horizontal-scroll-row dashboard-song-row ${
-      definition.categoryId
-        ? "category-track-container"
-        : definition.id === "recent"
-        ? "recently-uploaded-container"
-        : "trending-container"
-    }`;
-    definition.songs.forEach((song,index) => {
+    row.className = "horizontal-scroll-row dashboard-song-row "+(definition.artists?"home-artist-row":definition.genres?"home-genre-row":"cards "+(definition.categoryId?"category-track-container":definition.id==="recent"?"recently-uploaded-container":"trending-container"));
+    if(definition.artists){
+      for(const artist of definition.artists){
+        const button=document.createElement("button");button.type="button";button.className="home-artist-card";
+        const avatar=document.createElement(artist.imageUrl?"img":"span");avatar.className="home-artist-avatar";
+        if(artist.imageUrl){avatar.src=artist.imageUrl;avatar.alt="";avatar.loading="lazy";}else avatar.textContent="♪";
+        const name=document.createElement("b");name.textContent=artist.name+(artist.verified?" ✓":"");
+        const stats=document.createElement("small");stats.textContent=artist.tracks+" tracks · "+artist.followers+" followers";
+        button.append(avatar,name,stats);button.onclick=()=>openCreator(artist.id);row.append(button);
+      }
+    }else if(definition.genres){
+      const colors=["#6337a0","#185c78","#28675e","#963b61","#605694"];
+      for(const [index,genre] of definition.genres.entries()){
+        const button=document.createElement("button");button.type="button";button.className="home-genre-card";
+        button.style.setProperty("--genre-bg",colors[index%colors.length]);
+        const name=document.createElement("b");name.textContent=genre.name==="untagged"?"Explore unclassified":genre.name;
+        const stats=document.createElement("small");stats.textContent=genre.count+" tracks";
+        button.append(name,stats);button.onclick=()=>{$("#query").value="";discoveryRelated="";discoveryGenre=genre.name;view("discover");};row.append(button);
+      }
+    }else for(const [index,song] of definition.songs.entries()){
       const card=createHomeSongCard(song,definition.songs,definition.id);
-      if(definition.id==="trending"){
+      if(definition.id==="trending"||definition.id==="hall"){
         const rank=document.createElement("span");rank.className="home-chart-rank";rank.textContent="#"+(index+1);
         rank.setAttribute("aria-label","Chart position "+(index+1));card.append(rank);
       }
       row.append(card);
-    });
-    if (!definition.songs.length) {
-      const empty = document.createElement("div");
-      empty.className = "home-filter-empty";
-      empty.textContent = definition.categoryId
-        ? "No songs assigned to this category yet."
-        : definition.id==="trending" ? (homeChartState==="loading"?"Loading this week’s chart…":homeChartState==="error"?"Chart unavailable. Open Discover to retry.":"No chart tracks yet.") : "No songs uploaded yet.";
+    }
+    if(!row.children.length){
+      const empty=document.createElement("div");empty.className="home-filter-empty";
+      empty.textContent=definition.categoryId?"No songs assigned to this category yet.":definition.id==="recent"?"No songs uploaded yet.":
+        homeChartState==="loading"?"Loading music…":homeChartState==="error"?"Could not load this shelf. Open Discover or return Home to retry.":
+        definition.id==="hall"?"The most liked songs will appear here.":definition.id==="gems"?(homeDiscovery.gemsAvailable?"No eligible hidden gems yet.":"Recorded listening statistics are unavailable."):
+        definition.id==="rising"?"Artists will appear after publishing music.":definition.id==="spotlights"?"Genres will appear as creators tag their music.":"No chart tracks yet.";
       row.append(empty);
     }
     shelf.append(heading, row);
@@ -2912,7 +2927,6 @@ function discoverySongRows(container,list,chart=false) {
 // Home and Discover display the exact same server-ranked weekly chart.
 function setHomeChart(list) {
   homeChart=hydrateDiscoverySongs(Array.isArray(list)?list:[]);
-  homeChartState="ready";
   if(!$("#home").hidden && homeCategoryFilter==="all") {
     renderHomeSongRows(true);
     updateActiveSong();
@@ -2921,10 +2935,12 @@ function setHomeChart(list) {
 async function loadHomeChart(generation=catalogGeneration) {
   const request=++homeChartRequest, owner=user?.id;
   try {
-    const response=await apiFetch("/api/discovery",{cache:"no-store"});
+    const response=await apiFetch("/api/discovery?mode=home",{cache:"no-store"});
     if(!response.ok)throw Error("Chart unavailable");
     const data=await response.json();
     if(request!==homeChartRequest||generation!==catalogGeneration||owner!==user?.id)return;
+    homeDiscovery={hall:hydrateDiscoverySongs(data.hall||[]),rising:data.rising||[],gems:hydrateDiscoverySongs(data.gems||[]),spotlights:data.spotlights||[],gemsAvailable:data.gemsAvailable===true};
+    homeChartState="ready";
     setHomeChart(data.charts);
   }catch(error){
     if(request!==homeChartRequest||generation!==catalogGeneration||owner!==user?.id)return;
@@ -2964,7 +2980,6 @@ async function loadDiscovery(append=false,moreTracks=false) {
     else if(!browsing&&!append){
       loadDiscoverReleases();
       discoverySongRows($("#discoveryFollowingTracks"),data.newFromFollowing);
-      homeChartRequest++;
       setHomeChart(data.charts);
       discoverySongRows($("#discoveryCharts"),data.charts,true);
       discoverySongRows($("#discoveryRecommended"),data.recommended);
@@ -2999,7 +3014,7 @@ function renderCategories() {
 async function load() {
   const generation = ++catalogGeneration, owner = user?.id;
   songPage = 0; songCursor = null;
-  homeChart=[];homeChartState="loading";homeChartRequest++;
+  homeChart=[];homeDiscovery={hall:[],rising:[],gems:[],spotlights:[],gemsAvailable:false};homeChartState="loading";homeChartRequest++;
   songsHaveMore = true; songsPageLoading = true;
   updateSongLoadStatus();
   let failure = "";
@@ -3080,6 +3095,8 @@ async function loadNextSongPage() {
     }));
     const currentCatalog=new Map(songs.map(song=>[song.id,song]));
     homeChart=homeChart.map(song=>currentCatalog.get(song.id)||song);
+    homeDiscovery.hall=homeDiscovery.hall.map(song=>currentCatalog.get(song.id)||song);
+    homeDiscovery.gems=homeDiscovery.gems.map(song=>currentCatalog.get(song.id)||song);
     songPage = nextPage;
     songCursor=response.headers.get("X-Next-Cursor");
     songsHaveMore = response.headers.get("X-Has-More") === "true";
@@ -5383,7 +5400,7 @@ $("#accountAction").onclick = async () => {
     sessionToken = "";
     localStorage.removeItem("d50_session");
     user = null;
-    homeChart=[];homeChartRequest++;homeChartState="loading";
+    homeChart=[];homeDiscovery={hall:[],rising:[],gems:[],spotlights:[],gemsAvailable:false};homeChartRequest++;homeChartState="loading";
     creatorPlayback.clear();creatorTracks=[];savedSongs=[];
     adminCatalog=[];adminCatalogTotal=0;adminCatalogHasMore=false;adminCatalogRequest++;$("#storageLabel").textContent="—";$("#adminCatalogQuery").value="";renderUploadedSongsManager();
     discoveryRelated="";discoveryGenre="";discoveryMatches=[];discoveryRequest++;discoveryTracks.clear();

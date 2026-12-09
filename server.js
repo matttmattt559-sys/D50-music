@@ -3716,6 +3716,7 @@ app.get("/api/discovery", optionalAuth, async (request,response) => {
   const related=relatedId?tracks.find(song=>song.id===relatedId):null;
   if(relatedId&&!related) return response.status(404).json({error:"Track unavailable."});
   const browse=Boolean(genre || request.query.genre==="untagged" || related);
+  const homeMode=request.query.mode==="home";
   const lightweight = request.query.mode === "following" || request.query.mode === "artists" || Boolean(query) || browse;
   const liked = lightweight || !request.user ? [] : tracks.filter(song => (song.likedBy || []).includes(request.user.id) && songOwner(song)!==request.user.id);
   const likedCreators = new Set(liked.map(songOwner));
@@ -3731,16 +3732,35 @@ app.get("/api/discovery", optionalAuth, async (request,response) => {
     genreCounts.set(g,(genreCounts.get(g)||0)+1);
     likes.set(song.id,new Set((song.likedBy||[]).filter(id=>id!==songOwner(song))).size);
   }
-  const recent = new Map();
+  const recent = new Map(), retainedStreams=new Map();
   if (postgres && !lightweight) {
-    const result = await postgres.query("SELECT song_id,COUNT(*)::int AS streams FROM creator_listens WHERE listened_at >= NOW() - INTERVAL '7 days' GROUP BY song_id");
-    for (const row of result.rows) recent.set(row.song_id,row.streams);
+    const result = await postgres.query(homeMode
+      ? "SELECT song_id,COUNT(*) FILTER (WHERE listened_at >= NOW() - INTERVAL '7 days')::int AS streams,COUNT(*)::int AS retained FROM creator_listens WHERE listened_at >= NOW() - INTERVAL '90 days' GROUP BY song_id"
+      : "SELECT song_id,COUNT(*)::int AS streams FROM creator_listens WHERE listened_at >= NOW() - INTERVAL '7 days' GROUP BY song_id");
+    for (const row of result.rows) {recent.set(row.song_id,row.streams);retainedStreams.set(row.song_id,Number(row.retained||0));}
   }
   const accountsById = new Map(accounts.map(account=>[account.id,account]));
   const serialize = song => ({...publicSong(song,request.user,accountsById), chartStreams:recent.get(song.id)||0});
   const rank = (a,b) => (recent.get(b.id)||0)-(recent.get(a.id)||0) ||
     (likes.get(b.id)||0)-(likes.get(a.id)||0) ||
     Number(b.createdAt||0)-Number(a.createdAt||0) || a.id.localeCompare(b.id);
+  if(homeMode) {
+    const charts=[...tracks].sort(rank).slice(0,20);
+    const hall=[...tracks].filter(song=>likes.get(song.id)>0).sort((a,b)=>(likes.get(b.id)||0)-(likes.get(a.id)||0)||Number(b.createdAt||0)-Number(a.createdAt||0)||a.id.localeCompare(b.id)).slice(0,20);
+    const artistStreams=new Map(), latest=new Map();
+    for(const song of tracks){const id=songOwner(song);artistStreams.set(id,(artistStreams.get(id)||0)+(recent.get(song.id)||0));latest.set(id,Math.max(latest.get(id)||0,Number(song.createdAt||0)));}
+    const rising=accounts.filter(account=>!account.banned&&counts.has(account.id)).map(account=>({...creatorProfile(account),tracks:counts.get(account.id),followers:followerCounts.get(account.id)||0,streams:artistStreams.get(account.id)||0}))
+      .sort((a,b)=>b.streams-a.streams||b.followers-a.followers||(latest.get(b.id)||0)-(latest.get(a.id)||0)||a.id.localeCompare(b.id)).slice(0,20);
+    // Daily rotation is stable for all listeners; favor a diverse set of artists.
+    const day=Math.floor(Date.now()/86400000);
+    const gemRanks=new Map();
+    const gemRank=song=>{if(!gemRanks.has(song.id))gemRanks.set(song.id,crypto.createHash("sha256").update(day+":"+song.id).digest("hex"));return gemRanks.get(song.id);};
+    const gems=postgres?recommendationMix(tracks.filter(song=>Number(song.createdAt)>0&&Number(song.createdAt)<=Date.now()-7*86400000&&(retainedStreams.get(song.id)||0)<10),()=>0,(a,b)=>gemRank(a).localeCompare(gemRank(b))):[];
+    const spotlights=MUSIC_GENRES.filter(name=>genreCounts.get(name)>0).sort((a,b)=>genreCounts.get(b)-genreCounts.get(a)||a.localeCompare(b)).slice(0,20).map(name=>({name,count:genreCounts.get(name)}));
+    if(genreCounts.get("untagged"))spotlights.push({name:"untagged",count:genreCounts.get("untagged")});
+    response.setHeader("Cache-Control","private, no-store");
+    return response.json({charts:charts.map(serialize),hall:hall.map(serialize),rising,gems:gems.map(song=>({...serialize(song),recordedStreams:retainedStreams.get(song.id)||0})),spotlights:spotlights.slice(0,20),gemsAvailable:Boolean(postgres)});
+  }
   const score = song => (following.has(songOwner(song))?5:0)+(likedCreators.has(songOwner(song))?3:0)+
     (likedGenres.has(genreOf(song))?3:0)+((song.categoryIds||[]).some(id=>likedCategories.has(id))?2:0);
   const reason = song => following.has(songOwner(song))?"Artist you follow":likedCreators.has(songOwner(song))?"Artist you like":
