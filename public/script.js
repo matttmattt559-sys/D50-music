@@ -44,6 +44,7 @@ let songs = [],
   currentId = null,
   nextUpIds = [],
   queueScope = "all";
+let manualQueueSlots = Array(4).fill(null);
 let shuffleOn = false;
 let signupMode = false;
 let guestPreviewActive = false;
@@ -317,55 +318,35 @@ function orderedUpcomingCandidates() {
   });
 }
 function fillNextUp(preservedIds = [], excludedIds = []) {
-  if (!currentId) {
-    nextUpIds = [];
-    renderNextUp();
-    return;
+  const excluded=new Set(excludedIds);
+  // Explicit choices belong to their numbered slots, independently of automatic suggestions.
+  manualQueueSlots=manualQueueSlots.map(id=>id&&queueSongById(id)&&id!==currentId?id:null);
+  const next=manualQueueSlots.slice();
+  if(!currentId){nextUpIds=next;renderNextUp();return;}
+  const used=new Set(next.filter(Boolean));
+  const candidates=orderedUpcomingCandidates().filter(song=>!excluded.has(song.id)&&!used.has(song.id));
+  if(shuffleOn){
+    for(let i=candidates.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[candidates[i],candidates[j]]=[candidates[j],candidates[i]];}
   }
-  const excluded = new Set(excludedIds);
-  const validIds = new Set([...songs.map(song=>song.id),...preservedIds.filter(id=>queueSongById(id))]);
-  const next = preservedIds.filter(
-    (id) => id !== currentId && !excluded.has(id) && validIds.has(id),
-  );
-  let candidates = orderedUpcomingCandidates().filter(
-    (song) => !excluded.has(song.id) && !next.includes(song.id),
-  );
-  if (shuffleOn) {
-    for (let index = candidates.length - 1; index > 0; index -= 1) {
-      const randomIndex = Math.floor(Math.random() * (index + 1));
-      [candidates[index], candidates[randomIndex]] = [
-        candidates[randomIndex],
-        candidates[index],
-      ];
-    }
-  }
-  while (next.length < 4 && candidates.length) {
-    next.push(candidates.shift().id);
-  }
-  const repeatPool = orderedUpcomingCandidates().filter(
-    (song) => !excluded.has(song.id),
-  );
-  let repeatIndex = 0;
-  while (next.length < 4 && repeatPool.length) {
-    next.push(repeatPool[repeatIndex % repeatPool.length].id);
-    repeatIndex += 1;
-  }
-  nextUpIds = next.slice(0, 4);
-  renderNextUp();
+  const priority=preservedIds.filter(id=>id&&id!==currentId&&!excluded.has(id)&&!used.has(id)&&queueSongById(id));
+  const picks=[...new Set([...priority,...candidates.map(song=>song.id)])];
+  const repeatPool=orderedUpcomingCandidates().filter(song=>!excluded.has(song.id)&&!used.has(song.id));
+  let repeatIndex=0;
+  for(let i=0;i<4;i++)if(!next[i])next[i]=picks.shift()||(repeatPool.length?repeatPool[repeatIndex++%repeatPool.length].id:null);
+  nextUpIds=next;renderNextUp();
 }
 function removeUpcomingAt(index) {
-  const removedId = nextUpIds[index];
-  if (!removedId) return;
-  const remaining = nextUpIds.filter((_, itemIndex) => itemIndex !== index);
-  fillNextUp(remaining, [removedId]);
+  const removedId=nextUpIds[index];
+  if(!removedId)return;
+  manualQueueSlots[index]=null;
+  fillNextUp(nextUpIds.filter((_,i)=>i!==index),[removedId]);
 }
 function injectIntoQueueSlot(song, slotIndex) {
-  if (!song || slotIndex < 0 || slotIndex > 3) return;
+  if(!song||slotIndex<0||slotIndex>3)return;
   creatorPlayback.set(song.id,song);
-  const updated = nextUpIds.slice(0, 4);
-  updated[slotIndex] = song.id;
-  nextUpIds = updated;
-  renderNextUp();
+  manualQueueSlots[slotIndex]=song.id;
+  nextUpIds[slotIndex]=song.id;
+  if(currentId)fillNextUp(nextUpIds);else renderNextUp();
 }
 function createQueueInjector(song) {
   const injector = document.createElement("div");
@@ -429,7 +410,7 @@ function renderNextUp() {
     const copy = document.createElement("div");
     copy.className = "next-up-copy";
     const label = document.createElement("small");
-    label.textContent = `${index + 1} · UP NEXT`;
+    label.textContent = `${index + 1} · ${manualQueueSlots[index]===upcoming.id?"YOUR PICK":"UP NEXT"}`;
     const title = document.createElement("b");
     title.textContent = upcoming.title;
     const source = document.createElement("span");
@@ -774,10 +755,17 @@ $("#sleepTimerChoice").onchange=()=>{
   if(playbackStopReason){cancelSleepTimer();$("#sleepTimerStatus").textContent="Start playback before setting a timer.";}
 };
 
-function startSongAudio(s, scope, scopeName, preservedUpcoming) {
+function startSongAudio(s, scope, scopeName, preservedUpcoming, options={}) {
   creatorPlayback = new Map([...nextUpIds.map(id=>[id,queueSongById(id)]).filter(([,song])=>song),...scope.map(song => [song.id, song])]);
   queue = scope.map((song) => song.id);
   queueScope = scopeName;
+  // Shift the queue only when Next actually consumes its first available slot.
+  // If a listener replaced that slot during an async permission check, keep the new choice.
+  const consumed=options.consumeQueueIndex;
+  if(Number.isInteger(consumed)&&nextUpIds[consumed]===s.id){
+    manualQueueSlots=manualQueueSlots.slice(consumed+1).concat(Array(consumed+1).fill(null));
+    preservedUpcoming=nextUpIds.slice(consumed+1);
+  }else if(Number.isInteger(consumed))preservedUpcoming=[];
   currentId = s.id;
   audio.src = s.url;
   updateMediaSessionMetadata(s);
@@ -820,7 +808,7 @@ async function play(
   const immediateBackgroundTransition = Boolean(options.immediateBackgroundTransition);
   if (!user && guestListenCount >= 5) return showAccountGate();
   if (immediateBackgroundTransition && user)
-    startSongAudio(s, scope, scopeName, preservedUpcoming);
+    startSongAudio(s, scope, scopeName, preservedUpcoming, options);
 
   if (!user) {
     if (guestListenCount >= 5) return showAccountGate();
@@ -857,7 +845,7 @@ async function play(
   }
   if(playbackStopReason || requestNumber!==playbackRequest || (options.automatic && checkPlaybackDeadline())) return;
   if (!immediateBackgroundTransition || !user)
-    startSongAudio(s, scope, scopeName, preservedUpcoming);
+    startSongAudio(s, scope, scopeName, preservedUpcoming, options);
   if (user?.recentHistoryEnabled && requestNumber===playbackRequest) {
     const owner=user.id;
     const remember=()=>{
@@ -1621,7 +1609,7 @@ function render() {
   renderCategories();
   renderCreatorStats();
   renderManagerAccountFilter();
-  if (nextUpIds.some((id) => !queueSongById(id)))
+  if (nextUpIds.some((id) => id && !queueSongById(id)))
     fillNextUp(nextUpIds);
   else renderNextUp();
   updateActiveSong();
@@ -2470,6 +2458,9 @@ async function deleteSong(song) {
     queue = [];
     nextUpIds = [];
   }
+  manualQueueSlots=manualQueueSlots.map(id=>id===song.id?null:id);
+  nextUpIds=nextUpIds.map(id=>id===song.id?null:id);
+  if(!currentId)nextUpIds=manualQueueSlots.slice();
   creatorPlayback.delete(song.id);
   discoveryTracks.delete(song.id);
   musicTrackCache.delete(song.id);
@@ -3299,16 +3290,17 @@ $("#shuffle").onclick = () => {
 function step(n, options = {}) {
   const activeScope = queueScope;
   const available = queueSongs();
-  if (!available.length) return;
-  if (n > 0 && nextUpIds.length) {
-    const scheduled = queueSongById(nextUpIds[0]);
+  if (n > 0 && nextUpIds.some(Boolean)) {
+    const firstIndex=nextUpIds.findIndex(id=>id&&queueSongById(id));
+    const scheduled = firstIndex>=0?queueSongById(nextUpIds[firstIndex]):null;
     if (scheduled) {
       const nextScope = available.some((song) => song.id === scheduled.id)
         ? available
         : [...available, scheduled];
-      return play(scheduled, nextScope, activeScope, nextUpIds.slice(1), options);
+      return play(scheduled, nextScope, activeScope, null, {...options,consumeQueueIndex:firstIndex});
     }
   }
+  if (!available.length) return;
   if (shuffleOn) {
     const choices = available.filter((song) => song.id !== currentId);
     if (!choices.length) return;
@@ -5369,6 +5361,7 @@ $("#authForm").onsubmit = async (event) => {
   currentId = null;
   queue = [];
   nextUpIds = [];
+  manualQueueSlots=Array(4).fill(null);
   $("#now").textContent = "Choose a song";
   $("#nowArtist").textContent="D50 Music";
   syncProgress();
@@ -5400,6 +5393,7 @@ $("#accountAction").onclick = async () => {
     queue = [];
     currentId = null;
     nextUpIds = [];
+    manualQueueSlots=Array(4).fill(null);
     guestPreviewActive = false;
     guestListenCount = 0;
     localStorage.setItem("d50_guest_listens", "0");
