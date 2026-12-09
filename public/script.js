@@ -455,6 +455,7 @@ function heart() {
   $("#playerLike").textContent = s?.liked ? "♥" : "♡";
   $("#playerLike").classList.toggle("liked", !!s?.liked);
   $("#playerLike").disabled = !canLikeSongs();
+  if (!$("#expandedPlayer").hidden) { $("#expandedLike").textContent=s?.liked?"♥ Liked":"♡ Like"; $("#expandedLike").disabled=!s||!canLikeSongs(); }
   $("#playerLike").title = canLikeSongs()
     ? s?.liked
       ? "Unlike this song"
@@ -714,6 +715,7 @@ function startSongAudio(s, scope, scopeName, preservedUpcoming) {
   audio.src = s.url;
   updateMediaSessionMetadata(s);
   $("#now").textContent = s.title;
+  syncExpandedPlayer();
   fillNextUp(Array.isArray(preservedUpcoming) ? preservedUpcoming : []);
   heart();
   updateActiveSong();
@@ -746,7 +748,8 @@ async function play(
   const listenerId = user?.id;
   listenMeasurement = null;
   const immediateBackgroundTransition = Boolean(options.immediateBackgroundTransition);
-  if (immediateBackgroundTransition)
+  if (!user && guestListenCount >= 5) return showAccountGate();
+  if (immediateBackgroundTransition && user)
     startSongAudio(s, scope, scopeName, preservedUpcoming);
 
   if (!user) {
@@ -754,7 +757,8 @@ async function play(
     guestListenCount += 1;
     guestPreviewActive = true;
     localStorage.setItem("d50_guest_listens", String(guestListenCount));
-    updateGuestProfile();
+    $("#trialTimer").textContent = `${Math.max(0,5-guestListenCount)} of 5 free listens left`;
+    $("#topAccess").textContent = `Guest · ${Math.max(0,5-guestListenCount)}/5 * 10sec`;
   } else {
     let permission;
     try {
@@ -781,7 +785,7 @@ async function play(
     guestPreviewActive = false;
     updateProfile();
   }
-  if (!immediateBackgroundTransition)
+  if (!immediateBackgroundTransition || !user)
     startSongAudio(s, scope, scopeName, preservedUpcoming);
   if (user?.recentHistoryEnabled && requestNumber===playbackRequest) {
     const owner=user.id;
@@ -868,6 +872,7 @@ async function openCreator(id) {
   $("#creatorReleases").replaceChildren();
   $("#createRelease").hidden=true;
   $("#copyCreatorLink").disabled = true;
+  $("#creatorQr").disabled=true;
   try {
     const response = await apiFetch("/api/creators/" + encodeURIComponent(id), { cache: "no-store" });
     const data = await response.json();
@@ -903,6 +908,7 @@ async function openCreator(id) {
     $("#creatorTrackCount").textContent = `${creatorTracks.length} published songs`;
     if (profile.imageUrl) { $("#creatorAvatar").src = profile.imageUrl; $("#creatorAvatar").hidden = false; }
     $("#copyCreatorLink").disabled = false;
+    $("#creatorQr").disabled=false;$("#creatorQr").onclick=()=>openSharePanel("artist",id,profile.name);
     if (user?.id === id && !user.banned) {
       $("#creatorProfileForm").reset();
       $("#creatorEditName").value = profile.name;
@@ -1224,10 +1230,38 @@ $("#releaseForm").onsubmit=async event=>{
     await openRelease(data.id);
   }catch(error){$("#releaseFormStatus").textContent=error.message;}finally{button.disabled=false;}
 };
+let sharedSongRequest=0;
+function openSharePanel(kind,id,title){
+  const url=new URL("https://d50-music.com/");url.searchParams.set(kind,id);
+  const endpoint="/api/share/qr/"+kind+"/"+encodeURIComponent(id);
+  $("#shareTitle").textContent="Share "+title;$("#shareUrl").value=url.href;$("#shareStatus").textContent="";
+  $("#shareQr").src=endpoint;$("#shareDownload").href=endpoint;$("#shareNative").hidden=typeof navigator.share!=="function";
+  $("#sharePanel").hidden=false;
+}
+$("#shareClose").onclick=()=>{$("#sharePanel").hidden=true;};
+$("#shareCopy").onclick=async()=>{const url=$("#shareUrl").value;try{await navigator.clipboard.writeText(url);$("#shareStatus").textContent="Link copied.";}catch{prompt("Copy link",url);}};
+$("#shareNative").onclick=async()=>{try{await navigator.share({title:$("#shareTitle").textContent,url:$("#shareUrl").value});}catch(error){if(error.name!=="AbortError")$("#shareStatus").textContent="Sharing unavailable. Copy the link instead.";}};
+$("#shareQr").onerror=()=>{$("#shareStatus").textContent="QR unavailable. You can still copy the link.";};
+async function openSharedSong(id){
+  const request=++sharedSongRequest,owner=user?.id;view("sharedSong");$("#sharedSongTitle").textContent="Loading song…";$("#sharedSongArtist").textContent="";$("#sharedSongCover").hidden=true;$("#sharedSongTrack").replaceChildren();$("#sharedSongStatus").textContent="";
+  try{
+    const item=await playlistApi("/api/share/song/"+encodeURIComponent(id));
+    if(request!==sharedSongRequest||owner!==user?.id||$("#sharedSong").hidden)return;
+    const song=hydratePlaylistTracks([item])[0];$("#sharedSongTitle").textContent=song.title;setCreatorByline($("#sharedSongArtist"),song);
+    if(song.coverUrl){$("#sharedSongCover").src=song.coverUrl;$("#sharedSongCover").hidden=false;}
+    rows($("#sharedSongTrack"),[song]);
+  }catch(error){if(request===sharedSongRequest)$("#sharedSongStatus").textContent=error.message;}
+}
+function appendSongShare(element,song){
+  const button=document.createElement("button");button.type="button";button.className="playlist-add song-share";button.textContent="Share";button.setAttribute("aria-label","Share "+song.title);
+  button.onclick=event=>{event.stopPropagation();openSharePanel("song",song.id,song.title);};element.append(button);
+}
+let initialSong=new URLSearchParams(location.search).get("song");
 let initialRelease=new URLSearchParams(location.search).get("release");
 let initialPlaylist=new URLSearchParams(location.search).get("playlist");
 let initialArtist = new URLSearchParams(location.search).get("artist");
 function openInitialArtist() {
+  if(initialSong){const id=initialSong;initialSong=null;openSharedSong(id);return;}
   if (initialRelease) {const id=initialRelease;initialRelease=null;openRelease(id);return;}
   if (initialPlaylist) {const id=initialPlaylist;initialPlaylist=null;openPlaylist(id);return;}
   if (!initialArtist) return;
@@ -1306,6 +1340,7 @@ function rows(el, list) {
     deleteButton.onclick = () => deleteSong(s);
     appendManagerAccountShortcut(r, s, "row-account-shortcut");
     appendPlaylistAction(r,s,el.id==="playlistTracks");
+    appendSongShare(r,s);
     if (el.id === "results") {
       r.classList.add("search-song-row");
       r.tabIndex = 0;
@@ -2234,6 +2269,7 @@ function createHomeSongCard(song, rowSongs, scopeName) {
   card.onclick = () => toggleSong(song, rowSongs, scopeName);
   appendManagerAccountShortcut(card, song, "song-account-shortcut");
   appendPlaylistAction(card,song);
+  appendSongShare(card,song);
   return card;
 }
 function renderHomeSongRows() {
@@ -3156,10 +3192,28 @@ $("#form").onsubmit = async (e) => {
   $("#coverName").textContent = "Choose cover image · maximum 2 MB";
   await load();
 };
+function syncExpandedPlayer(){
+  const song=active();$("#expandedTitle").textContent=song?.title||"Choose a song";$("#expandedArtist").textContent=song?.uploaderName||"";
+  const artwork=$("#expandedArt");artwork.replaceChildren();
+  if(song?.coverUrl){const img=document.createElement("img");img.src=song.coverUrl;img.alt="";artwork.append(img);}else artwork.textContent="♪";
+  $("#expandedPlay").textContent=audio.paused?"▶":"Ⅱ";$("#expandedPlay").setAttribute("aria-label",audio.paused?"Play":"Pause");
+  $("#expandedShare").disabled=!song;$("#expandedLike").disabled=!song||!canLikeSongs();$("#expandedLike").textContent=song?.liked?"♥ Liked":"♡ Like";
+  $("#expandedShuffle").setAttribute("aria-pressed",String(shuffleOn));$("#expandedShuffle").textContent=shuffleOn?"Shuffle on":"Shuffle off";
+}
+$("#expandPlayer").onclick=()=>{syncExpandedPlayer();syncProgress();$("#expandedPlayer").hidden=false;$("#expandedClose").focus();};
+$("#expandedClose").onclick=()=>{$("#expandedPlayer").hidden=true;$("#expandPlayer").focus();};
+$("#expandedPlay").onclick=()=>$("#play").click();
+$("#expandedPrev").onclick=()=>$("#prev").click();
+$("#expandedNext").onclick=()=>$("#next").click();
+$("#expandedShuffle").onclick=()=>{$("#shuffle").click();syncExpandedPlayer();};
+$("#expandedLike").onclick=()=>{$("#playerLike").click();syncExpandedPlayer();};
+$("#expandedShare").onclick=()=>{const song=active();if(song)openSharePanel("song",song.id,song.title);};
+$("#expandedSeek").oninput=event=>{if(Number.isFinite(audio.duration))audio.currentTime=Math.min(Number(event.target.value),user?audio.duration:10);syncProgress();};
 function updatePlayButton() {
   $("#play").textContent = audio.paused ? "▶" : "Ⅱ";
   $("#play").setAttribute("aria-label", audio.paused ? "Play" : "Pause");
   updateInlinePlayButtons();
+  if (!$("#expandedPlayer").hidden) syncExpandedPlayer();
 }
 $("#play").onclick = () => {
   if (!audio.paused) {
@@ -3294,10 +3348,13 @@ function syncProgress() {
     if (guestListenCount >= 5) showAccountGate();
   }
   const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
-  $("#seek").max = String(duration || 0);
+  $("#seek").max = String(user ? duration : Math.min(10,duration));
   $("#seek").value = String(duration ? audio.currentTime : 0);
   $("#timer").textContent =
     fmt(audio.currentTime) + " / " + fmt(audio.duration);
+  $("#expandedSeek").max=String(user?duration:Math.min(10,duration));
+  $("#expandedSeek").value=String(duration?audio.currentTime:0);
+  $("#expandedTime").textContent=$("#timer").textContent;
 }
 function startProgressAnimation() {
   cancelAnimationFrame(progressAnimationFrame);
@@ -3322,13 +3379,15 @@ audio.addEventListener("durationchange", syncProgress);
 audio.addEventListener("timeupdate", syncProgress);
 $("#seek").oninput = (event) => {
   if (Number.isFinite(audio.duration))
-    audio.currentTime = Number(event.target.value);
+    audio.currentTime = Math.min(Number(event.target.value), user ? audio.duration : 10);
   syncProgress();
 };
 $("#volume").oninput = (e) => (audio.volume = e.target.value / 100);
 audio.volume = 0.68;
 
 function showPremium(blocking = false) {
+  $("#expandedPlayer").hidden=true;
+  $("#sharePanel").hidden=true;
   $("#premiumModal").classList.toggle("blocking", blocking);
   $("#premiumModal").hidden = false;
 }
@@ -3558,6 +3617,8 @@ function hideModals() {
   if ($("#adminHubModal")) purgeAdminUi();
 }
 function showAccountGate() {
+  $("#expandedPlayer").hidden=true;
+  $("#sharePanel").hidden=true;
   audio.pause();
   signupMode = false;
   $("#authTitle").textContent = "Continue with D50";
@@ -5178,6 +5239,8 @@ $("#warningAcknowledge").onclick = async () => {
   showPendingWarning();
 };
 function showAuth(blocking = false) {
+  $("#expandedPlayer").hidden=true;
+  $("#sharePanel").hidden=true;
   hideModals();
   audio.pause();
   if (blocking) {
@@ -5292,6 +5355,7 @@ $("#accountAction").onclick = async () => {
     sessionToken = "";
     localStorage.removeItem("d50_session");
     user = null;
+    $("#expandedPlayer").hidden=true;$("#sharePanel").hidden=true;sharedSongRequest++;
     activeRelease=null;releaseRequest++;releaseAvailable=[];releaseSelection=[];activePlaylist=null;playlistTrackCache.clear();playlistRequest++;libraryPlaylistRequest++;$("#playlistPicker").hidden=true;
     $("#personalPlaylists").replaceChildren();$("#recentlyPlayedSongs").replaceChildren();$("#playlistTracks").replaceChildren();
     songs = [];

@@ -1,0 +1,5 @@
+QR encoder vendored from qrcode-terminal 0.12.0 (vendor/QRCode).
+Original QRCode for JavaScript by Kazuhiko Arase, copyright 2009,
+MIT licensed (see copyright header in index.js).
+Node adaptations distributed by qrcode-terminal under Apache 2.0;
+see LICENSE-APACHE.txt.

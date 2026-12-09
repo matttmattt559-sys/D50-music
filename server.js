@@ -3653,6 +3653,28 @@ app.post(
   },
 );
 
+app.get("/api/share/song/:id", optionalAuth, (request,response)=>{
+  const catalog=discoveryCatalog();
+  const song=catalog.tracks.find(item=>item.id===request.params.id);
+  if(!song)return response.status(404).json({error:"Song unavailable."});
+  response.setHeader("Cache-Control","private, no-store");
+  response.json(publicSong(song,request.user,catalog.accounts));
+});
+app.get("/api/share/qr/:kind/:id", (request,response)=>{
+  const {kind,id}=request.params;
+  const catalog=discoveryCatalog();
+  const valid=kind==="song"?catalog.tracks.some(item=>item.id===id):kind==="artist"?catalog.accounts.some(account=>account.id===id&&!account.banned&&(account.creatorProfile||catalog.tracks.some(song=>(song.ownerId||song.uploadedBy)===id))):false;
+  if(!valid)return response.status(404).end();
+  const url=new URL("https://d50-music.com/");
+  url.searchParams.set(kind,id);
+  const QRCode=require("./vendor/QRCode");
+  const qr=new QRCode(-1,1);qr.addData(url.href);qr.make();
+  const size=qr.getModuleCount(), paths=[];
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(qr.isDark(y,x))paths.push(`M${x+4} ${y+4}h1v1h-1z`);
+  response.setHeader("Cache-Control","no-store");
+  response.type("image/svg+xml").send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size+8} ${size+8}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="white"/><path fill="black" d="${paths.join("")}"/></svg>`);
+});
+
 function discoveryCatalog() {
   const accounts = readUsers();
   const allowed = new Set(accounts.filter(account => !account.banned).map(account => account.id));

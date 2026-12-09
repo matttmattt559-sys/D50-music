@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261209-studio-42" />
+    <link rel="stylesheet" href="style.css?v=20261209-sharing-43" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -288,6 +288,11 @@
         <h2>Artists you follow</h2><div id="libraryFollowing" class="discovery-artist-grid"></div>
         <div id="libraryCategories" class="library-category-rows"></div>
       </section>
+      <section id="sharedSong" hidden>
+        <button data-v="home" type="button">← Home</button>
+        <div class="creator-profile-header"><img id="sharedSongCover" alt="" hidden /><div><p class="eye">D50 TRACK</p><h1 id="sharedSongTitle">Song</h1><p id="sharedSongArtist"></p></div></div>
+        <div id="sharedSongTrack"></div><p id="sharedSongStatus" role="status"></p>
+      </section>
       <section id="notifications" hidden>
         <p class="eye">YOUR UPDATES</p><h1>Notifications</h1>
         <button id="markNotificationsRead" type="button">Mark all as read</button>
@@ -326,7 +331,7 @@
         <div class="creator-profile-header">
           <img id="creatorAvatar" alt="" hidden />
           <div><p class="eye">D50 ARTIST</p><h1 id="creatorName">Artist</h1><span id="creatorVerifiedBadge" class="verified-artist" hidden>✓ Verified artist</span><p id="creatorBio"></p>
-          <p id="creatorTrackCount"></p><p id="creatorFollowerCount"></p><button id="creatorFollow" type="button" hidden>Follow</button> <button id="copyCreatorLink" type="button">Copy artist link</button></div>
+          <p id="creatorTrackCount"></p><p id="creatorFollowerCount"></p><button id="creatorFollow" type="button" hidden>Follow</button> <button id="copyCreatorLink" type="button">Copy artist link</button> <button id="creatorQr" type="button">Artist QR</button></div>
         </div>
         <form id="creatorProfileForm" class="creator-profile-editor" hidden>
           <h2>Edit your public profile</h2>
@@ -492,7 +497,7 @@
     </section>
     <footer class="player-footer">
       <div class="now">
-        ◎ <span><b id="now">Choose a song</b><small>Local catalog</small></span>
+        <button id="expandPlayer" type="button" aria-label="Expand now playing">◎</button> <span><b id="now">Choose a song</b><small>Local catalog</small></span>
         <button id="playerLike" class="heart">♡</button>
       </div>
       <div class="controls">
@@ -795,6 +800,14 @@
         <p id="createCategoryMessage" class="form-message"></p>
       </div>
     </div>
+    <section id="sharePanel" class="d50-cookie-banner" aria-label="Share on D50" hidden><button id="shareClose" type="button">Close</button><h2 id="shareTitle">Share</h2><img id="shareQr" alt="Scan this QR code to open D50" width="200" height="200" /><label>Share link<input id="shareUrl" readonly /></label><div class="playlist-buttons"><button id="shareCopy" type="button">Copy link</button><button id="shareNative" type="button" hidden>Share</button><a id="shareDownload" download="d50-qr.svg">Download QR</a></div><p id="shareStatus" role="status"></p></section>
+    <section id="expandedPlayer" class="expanded-player" aria-label="Now playing" hidden>
+      <button id="expandedClose" type="button">↓ Minimize</button>
+      <div id="expandedArt" class="expanded-art">♪</div><h2 id="expandedTitle">Choose a song</h2><p id="expandedArtist"></p>
+      <input id="expandedSeek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Song progress" /><p id="expandedTime">0:00 / 0:00</p>
+      <div class="expanded-transport"><button id="expandedPrev" type="button" aria-label="Previous track">⏮</button><button id="expandedPlay" type="button" aria-label="Play">▶</button><button id="expandedNext" type="button" aria-label="Next track">⏭</button></div>
+      <div class="playlist-buttons"><button id="expandedShuffle" type="button">Shuffle</button><button id="expandedLike" type="button">♡ Like</button><button id="expandedShare" type="button">Share song</button></div>
+    </section>
     <section id="playlistPicker" class="d50-cookie-banner" aria-label="Add song to playlist" hidden><h2>Add to playlist</h2><label>Playlist<select id="playlistPickerSelect"></select></label><button id="playlistPickerConfirm" type="button">Add track</button><button id="playlistPickerClose" type="button">Cancel</button></section>
     <section id="cookieBanner" class="d50-cookie-banner" aria-label="Cookie settings" hidden>
       <h2>Your privacy on D50</h2>
@@ -814,6 +827,6 @@
       <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
     </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261209-studio-42"></script>
+    <script src="script.js?v=20261209-sharing-43"></script>
   </body>
 </html>
