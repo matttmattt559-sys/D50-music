@@ -4113,6 +4113,27 @@ app.get("/api/library/songs", auth, (request, response) => {
     .map((song) => publicSong(song, request.user)));
 });
 
+// Independent, master-only catalog; never limited by the public Home page.
+app.get("/api/admin/catalog",auth,masterOnly,(request,response)=>{
+  const page=Math.max(1,Math.min(1000000,Number.parseInt(request.query.page,10)||1));
+  const limit=50, owner=typeof request.query.owner==="string"?request.query.owner:"";
+  const query=sanitizeText(request.query.q,120).toLowerCase();
+  const accounts=new Map(readUsers().map(account=>[account.id,account]));
+  const published=readSongs().filter(song=>!song.status||song.status==="approved");
+  const titleKey=song=>JSON.stringify([songOwner(song),String(song.title||"").toLowerCase().replace(/\s*\(\d+\)\s*$/,"").replace(/[^\p{L}\p{N}]+/gu," ").trim()]);
+  const titleCounts=new Map();
+  for(const song of published){const key=titleKey(song);titleCounts.set(key,(titleCounts.get(key)||0)+1);}
+  const items=published.filter(song=>!owner||songOwner(song)===owner)
+    .filter(song=>!query||[song.title,creatorProfile(accounts.get(songOwner(song)))?.name,accounts.get(songOwner(song))?.email].some(value=>String(value||"").toLowerCase().includes(query)))
+    .sort((a,b)=>Number(b.createdAt||0)-Number(a.createdAt||0)||String(a.id).localeCompare(String(b.id)));
+  response.setHeader("Cache-Control","private, no-store");
+  response.json({songs:items.slice((page-1)*limit,page*limit).map(song=>({...publicSong(song,request.user,accounts),possibleDuplicateTitle:titleCounts.get(titleKey(song))>1})),total:items.length,hasMore:items.length>page*limit});
+});
+app.get("/api/storage-status",auth,(request,response)=>{
+  response.setHeader("Cache-Control","private, no-store");
+  response.json({mode:R2_CONFIGURED?"cloud":process.env.NODE_ENV==="production"?"unavailable":"local"});
+});
+
 app.get("/api/my-uploads", auth, (request, response) => {
   response.json(
     readSongs()

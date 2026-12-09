@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261209-timers-46" />
+    <link rel="stylesheet" href="style.css?v=20261209-cleanup-47" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -76,10 +76,7 @@
         <button data-v="home" title="Home">
           <span class="nav-icon">⌂</span
           ><span class="nav-label">Home</span></button
-        ><button data-v="search" title="Search">
-          <span class="nav-icon">⌕</span
-          ><span class="nav-label">Search</span></button
-        ><button data-v="discover" title="Discover"><span class="nav-icon">✦</span><span class="nav-label">Discover</span></button><button data-v="library" title="Your library">
+        ><button data-v="discover" title="Search and discover"><span class="nav-icon">⌕</span><span class="nav-label">Search &amp; Discover</span></button><button data-v="library" title="Your library">
           <span class="nav-icon">▥</span
           ><span class="nav-label">Your library</span></button
         ><button id="uploadNavButton" class="hidden md:flex" data-v="upload" title="Upload music">
@@ -153,7 +150,7 @@
     </aside>
     <main>
       <header>
-        <input id="query" placeholder="Search tracks and files..." />
+        <input id="query" type="search" maxlength="80" aria-label="Search artists, genres or tracks" placeholder="Search artists, genres or tracks" />
         <div class="header-account">
           <button
             id="mobileGroupSubscription"
@@ -211,8 +208,7 @@
         <div id="homeHero" class="hero">
           <h1>This app is inspired by AI, and will only be AI.</h1>
           <span
-            >No real songs. Only songs that were made with and inspired by
-            AI.</span
+            >Discover original music made with AI assistance.</span
           ><button id="start">▶ Start listening</button>
         </div>
         <button data-v="discover" class="primary-button" type="button">Discover artists &amp; charts →</button>
@@ -226,45 +222,13 @@
           <a href="/legal/terms.html">Terms</a>
           <a href="/legal/privacy.html">Privacy</a>
           <a href="/legal/cookies.html">Cookies</a>
-          <button id="cookieSettingsLink" type="button">Cookie settings</button>
           <a href="/legal/affiliate.html">Affiliate rules</a>
           <a href="/legal/contact.html">DSA Contact &amp; Legal Notices</a>
         </nav>
       </section>
-      <section id="search" hidden>
-        <div class="search-layout">
-          <div class="search-primary">
-            <button
-              id="mobileForYouToggle"
-              class="mobile-for-you-toggle"
-              type="button"
-              aria-controls="recommendationsPanel"
-              aria-expanded="false"
-            >
-              FOR YOU
-            </button>
-            <div id="results"></div>
-          </div>
-          <div id="recommendationsPanel" class="recommendations-panel">
-            <p class="eye">FOR YOU</p>
-            <div class="recommendations-heading">
-              <h2>Maybe you like this</h2>
-              <button
-                id="refreshRecommendations"
-                type="button"
-                aria-label="Refresh recommendations"
-                title="Refresh recommendations"
-              >
-                ↻ <span>Refresh</span>
-              </button>
-            </div>
-            <div id="recommendations" class="recommendations-list"></div>
-          </div>
-        </div>
-      </section>
       <section id="discover" hidden>
         <p class="eye">EXPLORE D50</p><h1>Discover music</h1>
-        <label class="discovery-search">Find artists, genres or tracks<input id="discoveryQuery" type="search" maxlength="80" placeholder="Search the whole catalog" /></label>
+        
         <p id="discoveryStatus" role="status"></p>
         <section class="genre-browser" aria-labelledby="genreHeading"><h2 id="genreHeading">Browse by genre</h2><div id="discoveryGenres" class="genre-chips"></div></section>
         <div id="discoveryMatches" hidden><h2 id="discoveryMatchTitle">Matching tracks</h2><div id="discoverySearchTracks"></div><button id="discoveryMoreTracks" type="button" hidden>More tracks</button></div>
@@ -430,8 +394,7 @@
         </form>
         <p id="message"></p>
         <div class="stats">
-          <b id="count">0</b><span>Total tracks</span><b>LOCAL</b
-          ><span>Cloud storage</span>
+          <b id="count">0</b><span>Your uploads</span><b id="storageLabel">—</b><span>Audio storage</span>
         </div>
         <section
           id="uploadedSongsSection"
@@ -441,12 +404,14 @@
         >
           <div class="upload-manager-heading">
             <div>
-              <p class="eye">MASTER SONG MANAGER</p>
+              <p id="managerEyebrow" class="eye">CREATOR STUDIO</p>
               <h2 id="uploadedSongsTitle">Your Uploaded Songs</h2>
             </div>
             <span id="uploadedSongsCount">0 songs</span>
           </div>
+          <div id="adminCatalogControls" class="admin-catalog-controls" hidden><label>Search all published songs<input id="adminCatalogQuery" type="search" maxlength="120" placeholder="Song title or artist" /></label><button id="adminCatalogRefresh" type="button">Refresh catalog</button><span id="adminCatalogStatus" role="status"></span></div>
           <div id="uploadedSongsManager" class="uploaded-songs-manager"></div>
+          <button type="button" id="adminCatalogMore" hidden>Load more songs</button>
         </section>
         <section
           id="categoriesManagerSection"
@@ -499,7 +464,7 @@
     </section>
     <footer class="player-footer">
       <div class="now">
-        <button id="expandPlayer" type="button" aria-label="Expand now playing">◎</button> <span><b id="now">Choose a song</b><small id="playbackNotice" class="playback-notice" role="status" hidden></small><small>Local catalog</small></span>
+        <button id="expandPlayer" type="button" aria-label="Expand now playing">◎</button> <span><b id="now">Choose a song</b><small id="playbackNotice" class="playback-notice" role="status" hidden></small><small id="nowArtist">D50 Music</small></span>
         <button id="playerLike" class="heart">♡</button>
       </div>
       <div class="controls">
@@ -831,6 +796,6 @@
       <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
     </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261209-timers-46"></script>
+    <script src="script.js?v=20261209-cleanup-47"></script>
   </body>
 </html>

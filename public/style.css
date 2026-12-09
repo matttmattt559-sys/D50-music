@@ -5369,3 +5369,25 @@ footer.player-footer .now span .playback-notice { white-space:normal; display:bl
 .sleep-timer { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:10px; }
 .sleep-timer select { background:#251d35;color:#fff;border:1px solid #675687;border-radius:10px;padding:10px; }
 .sleep-timer small { width:100%;text-align:center;color:#bdb1d4; }
+
+/* V14 compact song actions: expand inside the list or shelf, never clip a popover. */
+.song-actions { position:relative; display:block; min-width:0; margin-top:6px; }
+.song-actions summary { display:inline-flex; align-items:center; justify-content:center; cursor:pointer; min-width:34px; min-height:30px; border:1px solid #615478; border-radius:8px; color:#a9e8ff; background:#211a32; font-size:20px; list-style:none; }
+.song-actions summary::-webkit-details-marker { display:none; }
+.song-actions-panel { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px; margin-top:6px; border:1px solid #615478; border-radius:10px; background:#211a32; }
+.song-actions-panel button,.song-actions-panel select { max-width:100%; font-size:12px; padding:5px 8px; white-space:normal; }
+.song-actions-panel .queue-injector { display:flex!important; flex-wrap:wrap; width:100%; }
+.song-actions-panel .queue-injector button { min-width:26px; }
+.row.compact-song-row { grid-template-columns:34px 42px minmax(0,1fr) 42px; gap:8px; }
+.row.compact-song-row.has-account-shortcut { grid-template-columns:34px 42px minmax(0,1fr) 42px 34px; }
+.row.compact-song-row > span { min-width:0; overflow-wrap:anywhere; }
+.row.compact-song-row > .heart { grid-column:4; }
+.row.compact-song-row .song-actions-panel { max-width:100%; }
+.admin-catalog-controls { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin:12px 0; }
+.admin-catalog-controls[hidden] { display:none; }
+.admin-catalog-controls label { display:grid; flex:1 1 220px; gap:5px; }
+.admin-catalog-controls input { width:100%; }
+#adminCatalogMore { margin-top:12px; }
+@media(max-width:767px){ .row.compact-song-row,.row.compact-song-row.has-account-shortcut {grid-template-columns:28px 36px minmax(0,1fr) 32px;gap:6px;} .row.compact-song-row > .row-account-shortcut {grid-column:3;} }
+
+.duplicate-title-note { color:#ffcc8d!important; white-space:normal!important; }
