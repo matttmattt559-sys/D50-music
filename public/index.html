@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261209-discovery-45" />
+    <link rel="stylesheet" href="style.css?v=20261209-timers-46" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -499,7 +499,7 @@
     </section>
     <footer class="player-footer">
       <div class="now">
-        <button id="expandPlayer" type="button" aria-label="Expand now playing">◎</button> <span><b id="now">Choose a song</b><small>Local catalog</small></span>
+        <button id="expandPlayer" type="button" aria-label="Expand now playing">◎</button> <span><b id="now">Choose a song</b><small id="playbackNotice" class="playback-notice" role="status" hidden></small><small>Local catalog</small></span>
         <button id="playerLike" class="heart">♡</button>
       </div>
       <div class="controls">
@@ -808,6 +808,8 @@
       <div id="expandedArt" class="expanded-art">♪</div><h2 id="expandedTitle">Choose a song</h2><p id="expandedArtist"></p>
       <input id="expandedSeek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Song progress" /><p id="expandedTime">0:00 / 0:00</p>
       <div class="expanded-transport"><button id="expandedPrev" type="button" aria-label="Previous track">⏮</button><button id="expandedPlay" type="button" aria-label="Play">▶</button><button id="expandedNext" type="button" aria-label="Next track">⏭</button></div>
+      <p id="expandedPlaybackNotice" class="playback-notice" role="status" hidden></p>
+      <div class="sleep-timer"><label for="sleepTimerChoice">Sleep timer</label><select id="sleepTimerChoice"><option value="off">Off</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="end">End of current song</option></select><small id="sleepTimerStatus">Sleep timer off</small></div>
       <div class="playlist-buttons"><button id="expandedShuffle" type="button">Shuffle</button><button id="expandedLike" type="button">♡ Like</button><button id="expandedShare" type="button">Share song</button><button id="expandedSimilar" type="button">Find similar songs</button></div>
     </section>
     <section id="playlistPicker" class="d50-cookie-banner" aria-label="Add song to playlist" hidden><h2>Add to playlist</h2><label>Playlist<select id="playlistPickerSelect"></select></label><button id="playlistPickerConfirm" type="button">Add track</button><button id="playlistPickerClose" type="button">Cancel</button></section>
@@ -829,6 +831,6 @@
       <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
     </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261209-discovery-45"></script>
+    <script src="script.js?v=20261209-timers-46"></script>
   </body>
 </html>

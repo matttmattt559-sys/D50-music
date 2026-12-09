@@ -5362,3 +5362,10 @@ button {
 .similar-song-button { font-size:11px; padding:5px 8px; border:1px solid #514765; background:#211a32; color:#e7e1ff; border-radius:8px; }
 
 .row span .similar-song-button { display:block; margin-top:5px; }
+
+.playback-notice { color:#ffcc8d !important; font-size:12px; line-height:1.35; }
+.playback-notice[hidden] { display:none!important; }
+footer.player-footer .now span .playback-notice { white-space:normal; display:block; }
+.sleep-timer { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:10px; }
+.sleep-timer select { background:#251d35;color:#fff;border:1px solid #675687;border-radius:10px;padding:10px; }
+.sleep-timer small { width:100%;text-align:center;color:#bdb1d4; }

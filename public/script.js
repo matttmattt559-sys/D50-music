@@ -709,6 +709,77 @@ for (const event of ["pause", "seeking", "seeked", "waiting", "playing"])
   audio.addEventListener(event, () => { if (listenMeasurement) listenMeasurement.lastAt = null; });
 audio.addEventListener("timeupdate", measureCreatorListen);
 
+// Playback deadlines are wall-clock based; automatic track changes never count as activity.
+const INACTIVITY_LIMIT_MS = 60 * 60 * 1000;
+let lastPlaybackActivity = 0, playbackStopReason = "", sleepDeadline = 0, sleepEndOfTrack = false;
+let sleepFadeVolume = null;
+function restoreSleepVolume() {
+  if(sleepFadeVolume !== null) { audio.volume=sleepFadeVolume; sleepFadeVolume=null; }
+}
+function updatePlaybackNotice() {
+  const message=playbackStopReason==="idle"?"Paused after 1 hour of inactivity. Press Play or choose a song to continue.":
+    playbackStopReason==="sleep"?"Sleep timer finished. Press Play to continue.":"";
+  $("#playbackNotice").textContent=message;
+  $("#playbackNotice").hidden=!message;
+  $("#expandedPlaybackNotice").textContent=message;
+  $("#expandedPlaybackNotice").hidden=!message;
+}
+function cancelSleepTimer() {
+  sleepDeadline=0;sleepEndOfTrack=false;restoreSleepVolume();
+  $("#sleepTimerChoice").value="off";
+}
+function recordPlaybackActivity() {
+  if(!checkPlaybackDeadline() && !playbackStopReason) lastPlaybackActivity=Date.now();
+}
+function beginManualPlayback() {
+  lastPlaybackActivity=Date.now();playbackStopReason="";
+  updatePlaybackNotice();
+}
+function stopForDeadline(reason) {
+  if(playbackStopReason) return;
+  playbackStopReason=reason;
+  // Invalidate a pending permission response so it cannot restart playback.
+  playbackRequest++;
+  cancelSleepTimer();
+  audio.pause();
+  updatePlaybackNotice();
+}
+function checkPlaybackDeadline(now=Date.now(), ended=false) {
+  if(playbackStopReason) return true;
+  if(sleepDeadline && now>=sleepDeadline || ended && sleepEndOfTrack) {
+    stopForDeadline("sleep");return true;
+  }
+  if(lastPlaybackActivity && now-lastPlaybackActivity>=INACTIVITY_LIMIT_MS && (!audio.paused||ended)) {
+    stopForDeadline("idle");return true;
+  }
+  if(sleepDeadline && !audio.paused && sleepDeadline-now<=10000) {
+    if(sleepFadeVolume===null)sleepFadeVolume=audio.volume;
+    audio.volume=Math.max(0,sleepFadeVolume*(sleepDeadline-now)/10000);
+  }
+  return false;
+}
+function resetPlaybackTimers() {
+  playbackRequest++;lastPlaybackActivity=0;playbackStopReason="";
+  cancelSleepTimer();updatePlaybackNotice();
+}
+for(const type of ["pointerdown","keydown","wheel","touchstart"]) {
+  document.addEventListener(type,event=>{if(event.isTrusted)recordPlaybackActivity();},{passive:true,capture:true});
+}
+setInterval(()=>{
+  checkPlaybackDeadline();
+  const remaining=sleepDeadline?Math.max(0,Math.ceil((sleepDeadline-Date.now())/1000)):0;
+  $("#sleepTimerStatus").textContent=sleepEndOfTrack?"Stops at the end of this song":sleepDeadline?"Stops in "+fmt(remaining):"Sleep timer off";
+},1000);
+document.addEventListener("visibilitychange",()=>checkPlaybackDeadline());
+window.addEventListener("pageshow",()=>checkPlaybackDeadline());
+$("#sleepTimerChoice").onchange=()=>{
+  const choice=$("#sleepTimerChoice").value;
+  if(choice==="off"){cancelSleepTimer();return;}
+  restoreSleepVolume();
+  sleepEndOfTrack=choice==="end";sleepDeadline=sleepEndOfTrack?0:Date.now()+Number(choice)*60000;
+  if(playbackStopReason){cancelSleepTimer();$("#sleepTimerStatus").textContent="Start playback before setting a timer.";}
+};
+
 function startSongAudio(s, scope, scopeName, preservedUpcoming) {
   creatorPlayback = new Map(scope.map(song => [song.id, song]));
   queue = scope.map((song) => song.id);
@@ -746,6 +817,8 @@ async function play(
   preservedUpcoming = null,
   options = {},
 ) {
+  if(options.automatic) {if(checkPlaybackDeadline(Date.now(),true)) return;}
+  else beginManualPlayback();
   const requestNumber = ++playbackRequest;
   const listenerId = user?.id;
   listenMeasurement = null;
@@ -787,6 +860,7 @@ async function play(
     guestPreviewActive = false;
     updateProfile();
   }
+  if(playbackStopReason || requestNumber!==playbackRequest || (options.automatic && checkPlaybackDeadline())) return;
   if (!immediateBackgroundTransition || !user)
     startSongAudio(s, scope, scopeName, preservedUpcoming);
   if (user?.recentHistoryEnabled && requestNumber===playbackRequest) {
@@ -802,7 +876,7 @@ async function play(
 function toggleSong(s, scope = songs, scopeName = "all") {
   if (currentId === s.id && audio.src) {
     if (!user && !guestPreviewActive) return play(s, scope, scopeName);
-    if (audio.paused) audio.play();
+    if (audio.paused) { beginManualPlayback(); if(audio.ended)audio.currentTime=0; audio.play().catch(()=>{}); }
     else audio.pause();
     return;
   }
@@ -3333,9 +3407,13 @@ $("#play").onclick = () => {
     play(song, currentScope.length ? currentScope : songs, queueScope);
     return;
   }
-  audio.play();
+  beginManualPlayback();
+  if(audio.ended)audio.currentTime=0;
+  audio.play().catch(()=>{});
 };
 audio.addEventListener("play", () => {
+  if(playbackStopReason){audio.pause();return;}
+  if(!lastPlaybackActivity)lastPlaybackActivity=Date.now();
   updatePlayButton();
   updateMediaSessionMetadata(active());
   updateMediaSessionPlaybackState();
@@ -3346,6 +3424,7 @@ audio.addEventListener("pause", () => {
 });
 audio.addEventListener("ended", updatePlayButton);
 audio.addEventListener("ended", () => {
+  if(checkPlaybackDeadline(Date.now(),true)) return;
   if (!user) {
     guestPreviewActive = false;
     if (guestListenCount >= 5) showAccountGate();
@@ -3355,7 +3434,7 @@ audio.addEventListener("ended", () => {
     showPremium(true);
     return;
   }
-  step(1, { immediateBackgroundTransition: true });
+  step(1, { immediateBackgroundTransition: true, automatic:true });
 });
 $("#playerLike").onclick = () => active() && like(active());
 $("#shuffle").onclick = () => {
@@ -3424,9 +3503,7 @@ function configureMediaSession() {
     play: () => {
       const song = active();
       if (!song) return;
-      updateMediaSessionMetadata(song);
-      const playback = audio.play();
-      if (playback?.catch) playback.catch(() => {});
+      if(audio.paused) $("#play").click();
     },
     pause: () => audio.pause(),
     previoustrack: () => step(-1, { immediateBackgroundTransition: true }),
@@ -3444,6 +3521,7 @@ configureMediaSession();
 
 let progressAnimationFrame = 0;
 function syncProgress() {
+  checkPlaybackDeadline();
   if (!user && guestPreviewActive && audio.currentTime >= 10) {
     guestPreviewActive = false;
     audio.pause();
@@ -3486,7 +3564,7 @@ $("#seek").oninput = (event) => {
     audio.currentTime = Math.min(Number(event.target.value), user ? audio.duration : 10);
   syncProgress();
 };
-$("#volume").oninput = (e) => (audio.volume = e.target.value / 100);
+$("#volume").oninput = (e) => {const volume=e.target.value/100; if(sleepFadeVolume!==null)sleepFadeVolume=volume; audio.volume=volume;};
 audio.volume = 0.68;
 
 function showPremium(blocking = false) {
@@ -5438,6 +5516,7 @@ $("#authForm").onsubmit = async (event) => {
   $("#authForm").reset();
   guestPreviewActive = false;
   audio.pause();
+  resetPlaybackTimers();
   audio.removeAttribute("src");
   audio.load();
   currentId = null;
@@ -5454,6 +5533,7 @@ $("#accountAction").onclick = async () => {
     // Local session state is still cleared below if the server is unavailable.
   } finally {
     audio.pause();
+    resetPlaybackTimers();
     audio.removeAttribute("src");
     audio.load();
     sessionToken = "";
