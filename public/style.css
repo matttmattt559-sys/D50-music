@@ -5322,3 +5322,12 @@ button {
 .release-choice { display:flex; align-items:center; gap:8px; padding:8px; border-bottom:1px solid #514765; }
 .release-choice label { flex:1; overflow-wrap:anywhere; }
 .release-choice input[type=checkbox] { width:auto; display:inline-block; }
+
+.verified-artist { display:inline-block; color:#91e0ff; border:1px solid #588dab; border-radius:20px; padding:4px 10px; font-size:.85rem; }
+.verified-artist[hidden] { display:none; }
+.creator-milestones { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:10px; margin:16px 0; }
+.creator-milestone { display:flex; flex-direction:column; gap:6px; background:#211a32; border:1px solid #514765; padding:12px; border-radius:10px; }
+.creator-milestone.achieved { border-color:#599eab; }.creator-milestone progress { width:100%; accent-color:#88dcf5; }
+.notification-row { display:flex; flex-direction:column; width:100%; text-align:left; gap:6px; border:1px solid #514765; padding:14px; border-radius:10px; margin-top:9px; background:#211a32; }
+.notification-row.unread { border-left:4px solid #91e0ff; }.notification-row small { color:#b8abc9; }
+#notificationCount { color:#91e0ff; font-weight:bold; }

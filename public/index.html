@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261209-releases-41" />
+    <link rel="stylesheet" href="style.css?v=20261209-studio-42" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -181,6 +181,7 @@
           >
             Reports &amp; Bans
           </button>
+          <button id="notificationButton" class="top-access" type="button" hidden aria-label="Notifications">Updates <span id="notificationCount"></span></button>
           <button
             id="headerAccountIcon"
             class="header-account-icon"
@@ -287,6 +288,12 @@
         <h2>Artists you follow</h2><div id="libraryFollowing" class="discovery-artist-grid"></div>
         <div id="libraryCategories" class="library-category-rows"></div>
       </section>
+      <section id="notifications" hidden>
+        <p class="eye">YOUR UPDATES</p><h1>Notifications</h1>
+        <button id="markNotificationsRead" type="button">Mark all as read</button>
+        <button id="refreshNotifications" type="button">Refresh</button>
+        <p id="notificationStatus" role="status"></p><div id="notificationList"></div>
+      </section>
       <section id="release" hidden>
         <button id="releaseBack" type="button">← Artist</button>
         <div class="creator-profile-header"><img id="releaseCover" alt="" hidden /><div><p class="eye" id="releaseType">RELEASE</p><h1 id="releaseTitle">Release</h1><p id="releaseMeta"></p></div></div>
@@ -318,7 +325,7 @@
         <button data-v="home" type="button" class="primary-button">← Home</button>
         <div class="creator-profile-header">
           <img id="creatorAvatar" alt="" hidden />
-          <div><p class="eye">D50 ARTIST</p><h1 id="creatorName">Artist</h1><p id="creatorBio"></p>
+          <div><p class="eye">D50 ARTIST</p><h1 id="creatorName">Artist</h1><span id="creatorVerifiedBadge" class="verified-artist" hidden>✓ Verified artist</span><p id="creatorBio"></p>
           <p id="creatorTrackCount"></p><p id="creatorFollowerCount"></p><button id="creatorFollow" type="button" hidden>Follow</button> <button id="copyCreatorLink" type="button">Copy artist link</button></div>
         </div>
         <form id="creatorProfileForm" class="creator-profile-editor" hidden>
@@ -329,6 +336,8 @@
           <button type="submit" class="primary-button">Save profile</button>
         </form>
         <section id="creatorAnalytics" class="creator-analytics" hidden>
+          <h2>Creator overview</h2><div id="creatorOverview" class="creator-analytics-grid"></div>
+          <h2>Milestones</h2><div id="creatorMilestones" class="creator-milestones"></div>
           <div class="creator-analytics-heading"><h2>Creator analytics</h2>
             <select id="creatorAnalyticsRange" aria-label="Analytics period"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option></select>
             <button id="creatorAnalyticsRefresh" type="button">Refresh</button>
@@ -805,6 +814,6 @@
       <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
     </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261209-releases-41"></script>
+    <script src="script.js?v=20261209-studio-42"></script>
   </body>
 </html>

@@ -993,6 +993,7 @@ function creatorProfile(account) {
     name: account.creatorProfile?.name || "D50 Artist",
     bio: account.creatorProfile?.bio || "",
     imageUrl: account.creatorProfile?.imageUrl || null,
+    verified: account.artistVerification?.verified === true && !account.banned,
   };
 }
 function publicUser(user) {
@@ -1100,6 +1101,7 @@ function publicSong(song, user = null, accounts = readUsers()) {
   return {
     ...safeSong,
     uploaderName: creatorProfile(accounts.find((account) => account.id === contentOwnerId))?.name || "D50 Artist",
+    artistVerified: creatorProfile(accounts.find(account=>account.id===contentOwnerId))?.verified === true,
     aiGenerated: song.aiGenerated === true,
     aiTool: song.aiGenerated === true ? song.aiTool || "" : "",
     ...(ownerEmail ? { ownerEmail } : {}),
@@ -2159,7 +2161,7 @@ app.get("/api/privacy/export", auth, async (request,response) => {
     affiliate = (await postgres.query("SELECT affiliate_code,gross_amount,refunded_amount,commission_amount,paid_amount,created_at FROM affiliate_commissions WHERE affiliate_user_id=$1",[id])).rows;
   }
   response.setHeader("Cache-Control","private, no-store");
-  response.attachment("d50-account-data.json").json({generatedAt:new Date().toISOString(),profile,tracks,categories,likes,categoryLikes,notices,playlists:playlistItems(account),releases:creatorReleases(account),recentlyPlayed:account.recentPlayedIds||[],privacyRequests:requests.map(({id,status,createdAt,decision,decidedAt})=>({id,status,createdAt,decision,decidedAt})),listening,earnings,affiliate});
+  response.attachment("d50-account-data.json").json({artistVerification:account.artistVerification?{verified:account.artistVerification.verified,reason:account.artistVerification.reason,at:account.artistVerification.at}:null,notificationsSeenAt:account.notificationsSeenAt||null,generatedAt:new Date().toISOString(),profile,tracks,categories,likes,categoryLikes,notices,playlists:playlistItems(account),releases:creatorReleases(account),recentlyPlayed:account.recentPlayedIds||[],privacyRequests:requests.map(({id,status,createdAt,decision,decidedAt})=>({id,status,createdAt,decision,decidedAt})),listening,earnings,affiliate});
 });
 app.get("/api/privacy/requests", auth, (request,response) => {
   response.setHeader("Cache-Control","no-store");
@@ -3179,6 +3181,7 @@ const MASTER_ADMIN_UI_FRAGMENT = `
       <div id="adminEarningsPanel" class="admin-hub-panel" aria-live="polite"></div>
       <h2>Creator music revenue pool</h2>
       <div id="creatorPoolPanel" class="admin-hub-panel"></div>
+      <h2>Verified artists</h2><div id="artistVerificationPanel" class="admin-hub-panel"></div>
       <h2>Account deletion requests</h2><div id="privacyRequestsPanel" class="admin-hub-panel"></div>
     </section>
     <section class="admin-code-generator">
@@ -3768,6 +3771,58 @@ app.delete("/api/releases/:id",auth,async(request,response)=>{
   account.musicReleases=creatorReleases(account).filter(item=>item.id!==request.params.id);await writeUsers(accounts);response.json({ok:true});
 });
 
+app.get("/api/admin/artist-verification", auth, masterOnly, (_request,response)=>{
+  const {accounts,tracks}=discoveryCatalog();
+  const owners=new Set(tracks.map(song=>song.ownerId||song.uploadedBy));
+  response.setHeader("Cache-Control","private, no-store");
+  response.json(accounts.filter(account=>account.creatorProfile||owners.has(account.id)||account.artistVerification).map(account=>({
+    ...creatorProfile(account),email:account.email,banned:!!account.banned,reason:account.artistVerification?.reason||""
+  })));
+});
+app.post("/api/admin/artist-verification/:id",auth,masterOnly,async(request,response)=>{
+  const accounts=readUsers(),account=accounts.find(item=>item.id===request.params.id);
+  const reason=sanitizeText(request.body.reason,500);
+  if(!account||typeof request.body.verified!=="boolean"||!reason||(request.body.verified&&(account.banned||!account.creatorProfile)))
+    return response.status(400).json({error:"A public artist profile and a review reason are required."});
+  account.artistVerification={verified:request.body.verified,reason,at:Date.now(),by:request.user.id};
+  await writeUsers(accounts);response.json(creatorProfile(account));
+});
+app.get("/api/creator/overview",auth,async(request,response)=>{
+  const {accounts,tracks}=discoveryCatalog(),id=request.user.id;
+  const own=tracks.filter(song=>(song.ownerId||song.uploadedBy)===id);
+  const followers=accounts.filter(account=>!account.banned&&followedArtists(account).includes(id)).length;
+  const likes=own.reduce((sum,song)=>sum+new Set((song.likedBy||[]).filter(listener=>listener!==id)).size,0);
+  const releaseCount=creatorReleases(request.user).filter(release=>releaseSummary(release,request.user,own).trackCount>0).length;
+  let streams=0;
+  if(postgres){const result=await postgres.query("SELECT COUNT(*)::int AS total FROM creator_listens WHERE creator_id=$1 AND song_id=ANY($2::text[]) AND listened_at>=NOW()-INTERVAL '30 days'",[id,own.map(song=>song.id)]);streams=result.rows[0]?.total||0;}
+  response.setHeader("Cache-Control","private, no-store");
+  response.json({followers,likes,tracks:own.length,releases:releaseCount,streams,verified:creatorProfile(request.user).verified});
+});
+app.get("/api/notifications",auth,async(request,response)=>{
+  const id=request.user.id,{accounts,tracks}=discoveryCatalog(),following=new Set(followedArtists(request.user)),items=[];
+  const cutoff=Date.now()-30*86400000;
+  for(const song of tracks)if(following.has(song.ownerId||song.uploadedBy)&&Number(song.createdAt)>=cutoff){
+    const artist=accounts.find(account=>account.id===(song.ownerId||song.uploadedBy));
+    items.push({id:"song:"+song.id,at:Number(song.createdAt),text:creatorProfile(artist).name+" uploaded "+song.title,artistId:artist.id});
+  }
+  for(const account of accounts)if(!account.banned&&following.has(account.id))for(const release of creatorReleases(account)){
+    if(Number(release.updatedAt)>=cutoff&&releaseSummary(release,account,tracks).trackCount)
+      items.push({id:"release:"+release.id,at:Number(release.updatedAt),text:creatorProfile(account).name+" published "+release.title,releaseId:release.id});
+  }
+  const verification=request.user.artistVerification;
+  if(verification&&Number(verification.at)>=cutoff)items.push({id:"verification:"+verification.at,at:verification.at,text:verification.verified?"Your artist badge was approved.":"Your artist badge was removed.",artistId:id});
+  for(const report of readReports())if(report.reporterId===id&&report.decision&&Number(report.decision.at)>=cutoff)items.push({id:"report:"+report.id,at:report.decision.at,text:"Report reviewed: "+(report.itemName||"content")+" · "+report.decision.outcome,privacy:true});
+  items.sort((a,b)=>b.at-a.at||a.id.localeCompare(b.id));
+  const seenAt=Number(request.user.notificationsSeenAt||0);
+  response.setHeader("Cache-Control","private, no-store");
+  response.json({items:items.slice(0,100).map(item=>({...item,unread:item.at>seenAt})),unread:items.filter(item=>item.at>seenAt).length});
+});
+app.post("/api/notifications/read",auth,async(request,response)=>{
+  const accounts=readUsers(),account=accounts.find(item=>item.id===request.user.id);
+  if(!account)return response.status(404).json({error:"Account unavailable."});
+  account.notificationsSeenAt=Date.now();await writeUsers(accounts);response.json({ok:true});
+});
+
 app.get("/api/creators/:id", optionalAuth, (request, response) => {
   const creator = readUsers().find((account) => account.id === request.params.id && !account.banned);
   if (!creator) return response.status(404).json({ error: "Creator not available." });
@@ -3808,6 +3863,7 @@ app.post("/api/creator/profile", auth, upload.single("cover"), async (request, r
     return response.status(403).json({ error: "Account unavailable." });
   }
   const prior = account.creatorProfile || {};
+  if (account.artistVerification?.verified && prior.name !== name) account.artistVerification = {verified:false,reason:"Artist name changed; review required.",at:Date.now(),by:"system"};
   account.creatorProfile = {
     name, bio,
     imageUrl: media?.url || (cover ? `/covers/${encodeURIComponent(cover.filename)}` : prior.imageUrl || null),

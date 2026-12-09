@@ -844,7 +844,7 @@ function setCreatorByline(el, song) {
   const name = document.createElement("button");
   name.type = "button";
   name.className = "creator-link";
-  name.textContent = song.uploaderName || "D50 Artist";
+  name.textContent = (song.uploaderName || "D50 Artist") + (song.artistVerified ? " ✓" : "");
   const id = song.ownerId || song.uploadedBy;
   name.disabled = !id;
   name.onclick = (event) => { event.stopPropagation(); if (id) openCreator(id); };
@@ -857,6 +857,7 @@ async function openCreator(id) {
   $("#creatorProfileForm").hidden = true;
   $("#creatorAnalytics").hidden = true;
   $("#creatorAvatar").hidden = true;
+  $("#creatorVerifiedBadge").hidden=true;
   $("#creatorFollow").hidden = true;
   $("#creatorFollowerCount").textContent = "";
   $("#creatorName").textContent = "Loading artist…";
@@ -876,6 +877,7 @@ async function openCreator(id) {
     creatorTracks = data.songs.map(song => songs.find(item => item.id === song.id) || song);
     const profile = data.profile;
     $("#creatorName").textContent = profile.name;
+    $("#creatorVerifiedBadge").hidden=!profile.verified;
     $("#creatorBio").textContent = profile.bio || "No bio yet.";
     $("#creatorFollowerCount").textContent = `${data.followers || 0} followers`;
     const follow = $("#creatorFollow");
@@ -908,6 +910,7 @@ async function openCreator(id) {
       $("#creatorProfileForm").hidden = false;
       $("#creatorAnalytics").hidden = false;
       loadCreatorAnalytics();
+      loadCreatorOverview(id);
       loadCreatorEarnings(id);
     }
     rows($("#creatorSongs"), creatorTracks);
@@ -920,6 +923,46 @@ async function openCreator(id) {
     $("#creatorMessage").textContent = error.message;
   }
 }
+async function loadCreatorOverview(owner){
+  const panel=$("#creatorOverview"),milestones=$("#creatorMilestones");
+  panel.replaceChildren();milestones.replaceChildren();
+  try{
+    const data=await playlistApi("/api/creator/overview");
+    if(user?.id!==owner||creatorId!==owner||$("#creator").hidden)return;
+    for(const [label,value] of [["Followers",data.followers],["Published tracks",data.tracks],["Releases",data.releases],["Public likes",data.likes],["Streams · 30 days",data.streams]]){
+      const box=document.createElement("div"),caption=document.createElement("small"),number=document.createElement("strong");
+      caption.textContent=label;number.textContent=Number(value).toLocaleString();box.append(caption,number);panel.append(box);
+    }
+    for(const [label,value,target] of [["First track",data.tracks,1],["First release",data.releases,1],["10 followers",data.followers,10],["100 likes",data.likes,100],["1,000 streams in 30 days",data.streams,1000]]){
+      const item=document.createElement("div");item.className="creator-milestone"+(value>=target?" achieved":"");
+      const title=document.createElement("strong");title.textContent=(value>=target?"✓ ":"")+label;
+      const meter=document.createElement("progress");meter.max=target;meter.value=Math.min(value,target);meter.setAttribute("aria-label",label);
+      const count=document.createElement("small");count.textContent=`${Math.min(value,target)} / ${target}`;item.append(title,meter,count);milestones.append(item);
+    }
+  }catch(error){if(user?.id===owner&&creatorId===owner)panel.textContent=error.message;}
+}
+let notificationRequest=0;
+async function refreshNotifications(renderList=false){
+  const owner=user?.id;if(!owner)return;
+  const request=++notificationRequest;
+  try{
+    const data=await playlistApi("/api/notifications");
+    if(request!==notificationRequest||user?.id!==owner)return;
+    $("#notificationCount").textContent=data.unread?String(Math.min(99,data.unread))+(data.unread>99?"+":""):"";
+    if(!renderList||$("#notifications").hidden)return;
+    const list=$("#notificationList");list.replaceChildren();$("#notificationStatus").textContent="";
+    for(const item of data.items){
+      const button=document.createElement("button");button.type="button";button.className="notification-row"+(item.unread?" unread":"");
+      const text=document.createElement("strong");text.textContent=item.text;const at=document.createElement("small");at.textContent=new Date(item.at).toLocaleString();button.append(text,at);
+      button.onclick=()=>{if(item.releaseId)openRelease(item.releaseId);else if(item.artistId)openCreator(item.artistId);else if(item.privacy)$("#privacyControls").click();};list.append(button);
+    }
+    if(!data.items.length)list.textContent="No updates in the last 30 days.";
+  }catch(error){if(renderList&&request===notificationRequest)$("#notificationStatus").textContent=error.message;}
+}
+$("#notificationButton").onclick=()=>{view("notifications");refreshNotifications(true);};
+$("#refreshNotifications").onclick=()=>refreshNotifications(true);
+$("#markNotificationsRead").onclick=async()=>{try{await playlistApi("/api/notifications/read","POST",{});refreshNotifications(true);}catch(error){$("#notificationStatus").textContent=error.message;}};
+setInterval(()=>{if(user&&!document.hidden)refreshNotifications(!$("#notifications").hidden);},60000);
 const creatorMoney = ore => (ore / 100).toFixed(2) + " DKK";
 async function loadCreatorEarnings(owner) {
   const panel = $("#creatorMusicEarnings");
@@ -2754,7 +2797,7 @@ function renderDiscoveryArtists(container,artists,append=false) {
     const button=document.createElement("button"); button.type="button"; button.className="discovery-artist-card";
     if (artist.imageUrl) { const img=document.createElement("img");img.src=artist.imageUrl;img.alt="";button.append(img); }
     else { const avatar=document.createElement("span");avatar.className="discovery-avatar";avatar.textContent="♪";button.append(avatar); }
-    const title=document.createElement("strong");title.textContent=artist.name;
+    const title=document.createElement("strong");title.textContent=artist.name+(artist.verified?" ✓":"");
     const details=document.createElement("small");details.textContent=`${artist.tracks} tracks · ${artist.followers} followers${artist.following?" · Following":""}`;
     button.append(title,details);button.onclick=()=>openCreator(artist.id);container.append(button);
   }
@@ -2942,6 +2985,7 @@ async function load() {
   updateSongLoadStatus();
   rearmSongLoadObserver();
   openInitialArtist();
+  if(user)refreshNotifications();
 }
 
 function updateSongLoadStatus(message = "") {
@@ -4336,6 +4380,25 @@ async function renderCreatorPoolAdmin() {
     }
   } catch(error) { history.textContent=error.message || "Could not load awards."; }
 }
+async function renderArtistVerification(){
+  const panel=$("#artistVerificationPanel");if(!panel)return;panel.replaceChildren();
+  try{
+    const data=await playlistApi("/api/admin/artist-verification");
+    if(user?.adminMode!=="master")return;
+    if(!data.length)panel.textContent="No artist profiles.";
+    for(const artist of data){
+      const row=document.createElement("div");row.className="admin-hub-item";const label=document.createElement("p");
+      label.textContent=`${artist.name} · ${artist.email} · ${artist.verified?"Verified":"Unverified"} ${artist.reason||""}`;
+      const button=document.createElement("button");button.type="button";button.textContent=artist.verified?"Remove verification":"Verify artist";button.disabled=artist.banned;
+      button.onclick=async()=>{
+        const reason=prompt(artist.verified?"Reason for removing badge":"Confirm you have reviewed the artist identity and record the reason:");
+        if(!reason?.trim())return;button.disabled=true;
+        try{await playlistApi("/api/admin/artist-verification/"+encodeURIComponent(artist.id),"POST",{verified:!artist.verified,reason});await renderArtistVerification();await load();}
+        catch(error){alert(error.message);button.disabled=false;}
+      };row.append(label,button);panel.append(row);
+    }
+  }catch(error){panel.textContent=error.message;}
+}
 async function renderPrivacyRequests() {
   const panel=$("#privacyRequestsPanel");
   if (!panel) return;
@@ -4450,6 +4513,7 @@ async function loadAdminHub() {
   renderAdminEarnings(earnings, earningsResponse.ok ? "" : earnings.error || "Earnings could not be loaded.");
   renderCreatorPoolAdmin();
   renderPrivacyRequests();
+  renderArtistVerification();
   if (managerAccountFilter?.id) {
     const selectedBan = (bansData.bannedUsers || []).find(
       (account) => account.id === managerAccountFilter.id,
@@ -4931,6 +4995,7 @@ function updateProfile() {
   }
   $("#profileEmail").textContent = user.email;
   $("#myCreatorProfile").hidden = false;
+  $("#notificationButton").hidden=false;
   $("#privacyControls").hidden = false;
   $("#accessBadge").textContent =
     user.adminMode === "master"
@@ -5028,6 +5093,7 @@ function updateGuestProfile() {
   }
   $("#profileEmail").textContent = "Guest";
   $("#myCreatorProfile").hidden = true;
+  $("#notificationButton").hidden=true;$("#notificationCount").textContent="";$("#notificationList").replaceChildren();notificationRequest++;
   $("#privacyControls").hidden = true;
   $("#privacyPanel").hidden = true;
   $("#privacyStatus").textContent = "";
