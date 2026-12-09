@@ -965,6 +965,15 @@ function canPurchaseExtraSlots(user) {
       user.premiumSource === "stripe",
   );
 }
+function creatorProfile(account) {
+  if (!account) return null;
+  return {
+    id: account.id,
+    name: account.creatorProfile?.name || "D50 Artist",
+    bio: account.creatorProfile?.bio || "",
+    imageUrl: account.creatorProfile?.imageUrl || null,
+  };
+}
 function publicUser(user) {
   const application = user.affiliateApplication || {};
   return {
@@ -981,6 +990,7 @@ function publicUser(user) {
     adminLockedUntil: Number(user.adminLockedUntil || 0) || null,
     isAdminBanned: Boolean(user.isAdminBanned),
     isAffiliate: Boolean(user.isAffiliate),
+    creatorProfile: creatorProfile(user),
     affiliateCode: user.affiliateCode || null,
     referralCount: Number(user.referralCount || 0),
     affiliateApplication: {
@@ -1053,19 +1063,22 @@ function categoryVisibleTo(category, user = null, users = readUsers()) {
     (account) => account.id === category.ownerId && account.banned,
   );
 }
-function publicSong(song, user = null) {
+function publicSong(song, user = null, accounts = readUsers()) {
   const likedBy = Array.isArray(song.likedBy) ? song.likedBy : [];
   const countedLikes = new Set(
     likedBy.filter((userId) => userId !== song.ownerId),
   );
-  const { likedBy: _privateLikes, ...safeSong } = song;
+  const { likedBy: _privateLikes, uploaderName: _oldName, ownerEmail: _oldEmail, originalName: _original, rightsConfirmedAt: _rights, ...safeSong } = song;
   const contentOwnerId = song.ownerId || song.uploadedBy;
   const ownerEmail =
     user && isMasterAdmin(user)
-      ? readUsers().find((account) => account.id === contentOwnerId)?.email || null
+      ? accounts.find((account) => account.id === contentOwnerId)?.email || null
       : null;
   return {
     ...safeSong,
+    uploaderName: creatorProfile(accounts.find((account) => account.id === contentOwnerId))?.name || "D50 Artist",
+    aiGenerated: song.aiGenerated === true,
+    aiTool: song.aiGenerated === true ? song.aiTool || "" : "",
     ...(ownerEmail ? { ownerEmail } : {}),
     hasGold:
       Boolean(song.hasGold || Number(song.goldBoostUntil) > Date.now()) &&
@@ -3462,6 +3475,74 @@ app.post(
   },
 );
 
+app.get("/api/creators/:id", optionalAuth, (request, response) => {
+  const creator = readUsers().find((account) => account.id === request.params.id && !account.banned);
+  if (!creator) return response.status(404).json({ error: "Creator not available." });
+  const tracks = readSongs().filter((song) =>
+    (song.ownerId || song.uploadedBy) === creator.id && (!song.status || song.status === "approved"))
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  response.setHeader("Cache-Control", "no-store");
+  if (!tracks.length && !creator.creatorProfile && request.user?.id !== creator.id)
+    return response.status(404).json({ error: "Creator not available." });
+  const accounts = readUsers();
+  response.json({ profile: creatorProfile(creator), songs: tracks.map((song) => publicSong(song, request.user, accounts)) });
+});
+
+app.post("/api/creator/profile", auth, upload.single("cover"), async (request, response) => {
+  const cover = request.file;
+  const cleanup = () => removeUploadedFiles({ cover: cover ? [cover] : [] });
+  const name = sanitizeText(request.body.name, 60);
+  const bio = sanitizeText(request.body.bio, 500);
+  if (request.user.banned || !name || name.includes("@")) {
+    await cleanup();
+    return response.status(400).json({ error: "Choose a public artist name without an email address." });
+  }
+  if (cover && (productionR2Unavailable(response))) { await cleanup(); return; }
+  if (cover && (cover.size > COVER_LIMIT || !(await hasValidSignature(cover, "cover")))) {
+    await cleanup();
+    return response.status(400).json({ error: "Choose a valid JPG or PNG up to 2 MB." });
+  }
+  let media = null;
+  if (cover && R2_CONFIGURED) {
+    try { media = await uploadBufferToR2(cover, "creator-avatars", request.user.id); }
+    catch { return response.status(502).json({ error: "Image upload failed." }); }
+  }
+  const users = readUsers();
+  const account = users.find((item) => item.id === request.user.id && !item.banned);
+  if (!account) {
+    await cleanup();
+    if (media?.key) await deleteR2Object(media.key).catch(() => {});
+    return response.status(403).json({ error: "Account unavailable." });
+  }
+  const prior = account.creatorProfile || {};
+  account.creatorProfile = {
+    name, bio,
+    imageUrl: media?.url || (cover ? `/covers/${encodeURIComponent(cover.filename)}` : prior.imageUrl || null),
+    imageKey: media?.key || (cover ? null : prior.imageKey || null),
+  };
+  try { await writeUsers(users); }
+  catch (error) {
+    await cleanup();
+    if (media?.key) await deleteR2Object(media.key).catch(() => {});
+    throw error;
+  }
+  if (cover && prior.imageKey) await deleteR2Object(prior.imageKey).catch(() => {});
+  response.json(creatorProfile(account));
+});
+
+app.post("/api/songs/:id/ai-disclosure", auth, async (request, response) => {
+  const items = readSongs();
+  const song = items.find(item => item.id === request.params.id && (item.ownerId || item.uploadedBy) === request.user.id);
+  if (!song || request.user.banned) return response.status(404).json({ error: "Track unavailable." });
+  if (request.body.aiGenerated !== true || request.body.rightsConfirmed !== true)
+    return response.status(400).json({ error: "Confirm AI involvement and upload rights." });
+  song.aiGenerated = true;
+  song.aiTool = sanitizeText(request.body.aiTool, 80);
+  song.rightsConfirmedAt = Date.now();
+  await writeSongs(items);
+  response.json(publicSong(song, request.user));
+});
+
 app.get("/api/songs", optionalAuth, async (request, response) => {
   const requestedPage = Number.parseInt(request.query.page, 10);
   const requestedLimit = Number.parseInt(request.query.limit, 10);
@@ -3505,7 +3586,8 @@ app.get("/api/songs", optionalAuth, async (request, response) => {
   response.setHeader("X-Limit", String(limit));
   response.setHeader("X-Total-Count", String(total));
   response.setHeader("X-Has-More", String(offset + pageSongs.length < total));
-  response.json(pageSongs.map((song) => publicSong(song, request.user)));
+  const accounts = readUsers();
+  response.json(pageSongs.map((song) => publicSong(song, request.user, accounts)));
 });
 
 app.get("/api/library/songs", auth, (request, response) => {
@@ -3646,6 +3728,10 @@ app.post(
         error: "This account cannot upload new music.",
       });
     }
+    if (request.body.aiGenerated !== "yes" || request.body.rightsConfirmed !== "yes") {
+      await removeUploadedFiles(request.files);
+      return response.status(400).json({ error: "Confirm AI involvement and your rights to share the track." });
+    }
     const audioFile = request.files?.song?.[0];
     const coverFile = request.files?.cover?.[0];
     if (!audioFile)
@@ -3736,7 +3822,10 @@ app.post(
       createdAt: Date.now(),
       ownerId: request.user.id,
       uploadedBy: request.user.id,
-      uploaderName: request.user.email,
+      uploaderName: creatorProfile(request.user).name,
+      aiGenerated: true,
+      aiTool: sanitizeText(request.body.aiTool, 80),
+      rightsConfirmedAt: Date.now(),
       categoryIds: categoryValidation.categoryIds,
       likedBy: [],
       url: r2Audio?.url || `/music/${encodeURIComponent(audioFile.filename)}`,
