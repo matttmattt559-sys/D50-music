@@ -5311,8 +5311,8 @@ button {
 .playlist-buttons { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0; }
 .playlist-add { font-size:.75rem; padding:5px 8px; border:1px solid #675687; border-radius:7px; background:#211a32; color:#c5dfff; cursor:pointer; }
 .row .playlist-add { grid-column:3/-1; justify-self:start; }
-#playlistPicker select { width:100%; display:block; margin-top:8px; }
-#personalPlaylists,#recentlyPlayedSongs { margin-bottom:20px; }
+
+#recentlyPlayedSongs { margin-bottom:20px; }
 
 .release-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:12px; margin:16px 0; }
 .release-card { display:flex; flex-direction:column; align-items:flex-start; gap:6px; text-align:left; min-width:0; overflow-wrap:anywhere; border:1px solid #514765; background:#211a32; border-radius:12px; padding:12px; }
@@ -5409,4 +5409,18 @@ footer.player-footer .now span .playback-notice { white-space:normal; display:bl
 .home-artist-card:hover,.home-genre-card:hover { border-color:#67d9f4; }
 @media(max-width:767px){.home-artist-card,.home-genre-card{flex-basis:140px;}.home-artist-avatar{width:78px;height:78px;}.home-genre-card{min-height:110px;}}
 
-#playlistPickerSong { font-weight:700; color:#8de7ff; }
+
+
+/* One-click queue slots on every track, independent of the extra actions menu. */
+.direct-song-controls { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:7px; min-width:0; }
+.direct-song-controls .queue-injector { display:inline-flex!important; flex-wrap:nowrap; width:max-content; max-width:100%; box-sizing:border-box; }
+.direct-song-controls .song-actions { margin-top:0; flex:none; }
+.direct-song-controls .song-actions-trigger { min-height:26px; min-width:28px; font-size:17px; }
+.row.compact-song-row .direct-song-controls { grid-column:auto; }
+@media(max-width:767px){
+ .horizontal-scroll-row > .card { flex-basis:166px!important; width:166px!important; min-width:166px!important; grid-template-rows:112px auto auto auto; }
+ .card > .direct-song-controls { grid-column:1/-1; grid-row:4; margin-top:2px; }
+ .direct-song-controls .queue-injector > button { width:24px; height:26px; }
+ .direct-song-controls .queue-injector { gap:2px; }
+ .direct-song-controls .queue-injector > span {font-size:7px; }
+}

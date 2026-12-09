@@ -4052,52 +4052,8 @@ function visiblePlaylistTracks(ids, viewer, catalog = discoveryCatalog()) {
   const byId = new Map(catalog.tracks.map(song => [song.id,song]));
   return ids.map(id=>byId.get(id)).filter(Boolean).map(song=>publicSong(song,viewer,catalog.accounts));
 }
-function playlistSummary(list) {
-  return {id:list.id,name:list.name,shared:list.shared===true,trackCount:list.trackIds.length,updatedAt:list.updatedAt};
-}
-app.get("/api/playlists", auth, (request,response) => {
-  response.setHeader("Cache-Control","private, no-store");
-  response.json(playlistItems(request.user).map(playlistSummary));
-});
-app.post("/api/playlists", auth, async (request,response) => {
-  const name=sanitizeText(request.body.name,80);
-  const accounts=readUsers(), account=accounts.find(item=>item.id===request.user.id);
-  if(!account || !name || account.banned) return response.status(400).json({error:"Enter a playlist name."});
-  const lists=playlistItems(account);
-  if(lists.length>=100) return response.status(409).json({error:"Playlist limit reached (100)."});
-  const list={id:crypto.randomUUID(),name,shared:false,trackIds:[],updatedAt:Date.now()};
-  account.personalPlaylists=[...lists,list];await writeUsers(accounts);
-  response.status(201).json(playlistSummary(list));
-});
-app.get("/api/playlists/:id", optionalAuth, (request,response) => {
-  const catalog=discoveryCatalog();
-  const owner=catalog.accounts.find(account=>!account.banned&&playlistItems(account).some(item=>item.id===request.params.id));
-  const list=playlistItems(owner).find(item=>item.id===request.params.id);
-  const own=owner?.id===request.user?.id && !!owner;
-  if(!list || (!own && !list.shared))return response.status(404).json({error:"Playlist unavailable or private."});
-  response.setHeader("Cache-Control","private, no-store");
-  response.json({...playlistSummary(list),own,creator:creatorProfile(owner)?.name,songs:visiblePlaylistTracks(list.trackIds,request.user,catalog)});
-});
-app.patch("/api/playlists/:id", auth, async (request,response) => {
-  const accounts=readUsers(),account=accounts.find(item=>item.id===request.user.id);
-  const list=playlistItems(account).find(item=>item.id===request.params.id);
-  if(!list||account.banned)return response.status(404).json({error:"Playlist unavailable."});
-  const {action,songId}=request.body;
-  if(action==="rename"){
-    const name=sanitizeText(request.body.name,80);if(!name)return response.status(400).json({error:"Name required."});list.name=name;
-  }else if(action==="share"&&typeof request.body.shared==="boolean"){list.shared=request.body.shared;}
-  else if(action==="add"){
-    if(!discoveryCatalog().tracks.some(song=>song.id===songId))return response.status(404).json({error:"Song unavailable."});
-    if(!list.trackIds.includes(songId)){if(list.trackIds.length>=500)return response.status(409).json({error:"Playlist limit reached (500 tracks)."});list.trackIds.push(songId);}
-  }else if(action==="remove"){list.trackIds=list.trackIds.filter(id=>id!==songId);}
-  else return response.status(400).json({error:"Invalid playlist action."});
-  list.updatedAt=Date.now();await writeUsers(accounts);response.json(playlistSummary(list));
-});
-app.delete("/api/playlists/:id",auth,async(request,response)=>{
-  const accounts=readUsers(),account=accounts.find(item=>item.id===request.user.id);
-  if(!account||!playlistItems(account).some(item=>item.id===request.params.id))return response.status(404).json({error:"Playlist unavailable."});
-  account.personalPlaylists=playlistItems(account).filter(item=>item.id!==request.params.id);await writeUsers(accounts);response.json({ok:true});
-});
+// Personal playlists have been retired; existing records remain in account exports.
+app.use("/api/playlists", (_request,response)=>response.status(410).json({error:"Personal playlists are retired. Use public categories instead."}));
 app.get("/api/library/recent",auth,(request,response)=>{
   const recent=Array.isArray(request.user.recentPlayedIds)?request.user.recentPlayedIds:[];
   response.setHeader("Cache-Control","private, no-store");

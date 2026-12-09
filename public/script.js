@@ -294,7 +294,7 @@ const active = () => queueSongById(currentId);
 const queueSongById = (id) =>
   songs.find((song) => song.id === id) ||
   (user?.adminMode==="master" ? adminCatalog.find(song=>song.id===id) : null) ||
-  managedUploads.find((song) => song.id === id) || creatorTracks.find((song) => song.id === id) || savedSongs.find((song) => song.id === id) || creatorPlayback.get(id) || discoveryTracks.get(id) || playlistTrackCache.get(id);
+  managedUploads.find((song) => song.id === id) || creatorTracks.find((song) => song.id === id) || savedSongs.find((song) => song.id === id) || creatorPlayback.get(id) || discoveryTracks.get(id) || musicTrackCache.get(id);
 function queueSongs() {
   return queue
     .map(queueSongById)
@@ -1000,7 +1000,7 @@ async function loadCreatorOverview(owner){
   const panel=$("#creatorOverview"),milestones=$("#creatorMilestones");
   panel.replaceChildren();milestones.replaceChildren();
   try{
-    const data=await playlistApi("/api/creator/overview");
+    const data=await musicApi("/api/creator/overview");
     if(user?.id!==owner||creatorId!==owner||$("#creator").hidden)return;
     for(const [label,value] of [["Followers",data.followers],["Published tracks",data.tracks],["Releases",data.releases],["Public likes",data.likes],["Streams · 30 days",data.streams]]){
       const box=document.createElement("div"),caption=document.createElement("small"),number=document.createElement("strong");
@@ -1019,7 +1019,7 @@ async function refreshNotifications(renderList=false){
   const owner=user?.id;if(!owner)return;
   const request=++notificationRequest;
   try{
-    const data=await playlistApi("/api/notifications");
+    const data=await musicApi("/api/notifications");
     if(request!==notificationRequest||user?.id!==owner)return;
     $("#notificationCount").textContent=data.unread?String(Math.min(99,data.unread))+(data.unread>99?"+":""):"";
     if(!renderList||$("#notifications").hidden)return;
@@ -1034,7 +1034,7 @@ async function refreshNotifications(renderList=false){
 }
 $("#notificationButton").onclick=()=>{view("notifications");refreshNotifications(true);};
 $("#refreshNotifications").onclick=()=>refreshNotifications(true);
-$("#markNotificationsRead").onclick=async()=>{try{await playlistApi("/api/notifications/read","POST",{});refreshNotifications(true);}catch(error){$("#notificationStatus").textContent=error.message;}};
+$("#markNotificationsRead").onclick=async()=>{try{await musicApi("/api/notifications/read","POST",{});refreshNotifications(true);}catch(error){$("#notificationStatus").textContent=error.message;}};
 setInterval(()=>{if(user&&!document.hidden)refreshNotifications(!$("#notifications").hidden);},60000);
 const creatorMoney = ore => (ore / 100).toFixed(2) + " DKK";
 async function loadCreatorEarnings(owner) {
@@ -1108,116 +1108,45 @@ $("#creatorProfileForm").onsubmit = async event => {
   } catch (error) { $("#creatorMessage").textContent = error.message; }
   finally { button.disabled = false; }
 };
-const playlistTrackCache=new Map();
-let activePlaylist=null, playlistRequest=0, libraryPlaylistRequest=0;
-function hydratePlaylistTracks(items) {
+const musicTrackCache=new Map();
+let historyRequest=0;
+function hydrateMusicTracks(items) {
   return items.map(song=>{
     const existing=queueSongById(song.id);
     const value=existing||song;
     if(existing&&!pendingLikeUpdates.has(likeUpdateKey("song",song.id)))Object.assign(value,song);
-    playlistTrackCache.set(song.id,value);return value;
+    musicTrackCache.set(song.id,value);return value;
   });
 }
-async function playlistApi(path,method="GET",body) {
+async function musicApi(path,method="GET",body) {
   const response=await apiFetch(path,{method,cache:"no-store",...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||"Playlist request failed.");
   return data;
 }
 async function loadPersonalLibrary(){
-  const request=++libraryPlaylistRequest,owner=user?.id;
-  const lists=$("#personalPlaylists"),recent=$("#recentlyPlayedSongs");
-  lists.replaceChildren();recent.replaceChildren();
-  $("#createPersonalPlaylist").hidden=!owner;$("#clearRecentlyPlayed").hidden=!owner;
+  const request=++historyRequest,owner=user?.id;
+  const recent=$("#recentlyPlayedSongs");recent.replaceChildren();
+  $("#clearRecentlyPlayed").hidden=!owner;
   $("#recentHistoryLabel").hidden=!owner;$("#recentHistoryToggle").checked=!!user?.recentHistoryEnabled;
-  if(!owner){lists.textContent="Sign in to create playlists.";recent.textContent="Sign in for listening history.";return;}
+  if(!owner){recent.textContent="Sign in for listening history.";return;}
   try{
-    const [playlists,tracks]=await Promise.all([playlistApi("/api/playlists"),playlistApi("/api/library/recent")]);
-    if(request!==libraryPlaylistRequest||user?.id!==owner)return;
-    for(const list of playlists){
-      const button=document.createElement("button");button.type="button";button.className="discovery-artist-card";
-      const title=document.createElement("strong");title.textContent=list.name;
-      const info=document.createElement("small");info.textContent=`${list.trackCount} tracks · ${list.shared?"Shared by link":"Private"}`;
-      button.append(title,info);button.onclick=()=>openPlaylist(list.id);lists.append(button);
-    }
-    if(!playlists.length)lists.textContent="Create your first playlist.";
-    rows(recent,hydratePlaylistTracks(tracks));if(!tracks.length)recent.textContent=user?.recentHistoryEnabled?"No recent tracks yet.":"Listening history is off. Enable it above if you want to save recent tracks.";
-  }catch(error){if(request===libraryPlaylistRequest)lists.textContent=error.message;}
+    const tracks=await musicApi("/api/library/recent");
+    if(request!==historyRequest||user?.id!==owner)return;
+    rows(recent,hydrateMusicTracks(tracks));if(!tracks.length)recent.textContent=user?.recentHistoryEnabled?"No recent tracks yet.":"Listening history is off. Enable it above if you want to save recent tracks.";
+  }catch(error){if(request===historyRequest&&user?.id===owner)recent.textContent=error.message;}
 }
-async function createPlaylist(){
-  if(!user)return showAccountGate();
-  const name=prompt("Name your playlist");if(!name?.trim())return null;
-  try{return await playlistApi("/api/playlists","POST",{name});}catch(error){alert(error.message);return null;}
-}
-$("#createPersonalPlaylist").onclick=async()=>{const list=await createPlaylist();if(list)openPlaylist(list.id);};
 $("#recentHistoryToggle").onchange=async event=>{
   const input=event.currentTarget,owner=user?.id;
   if(!owner)return;
   input.disabled=true;
   try{
-    const result=await playlistApi("/api/library/recent/settings","POST",{enabled:input.checked});
+    const result=await musicApi("/api/library/recent/settings","POST",{enabled:input.checked});
     if(user?.id===owner){user.recentHistoryEnabled=result.enabled;loadPersonalLibrary();}
   }catch(error){input.checked=!!user?.recentHistoryEnabled;alert(error.message);}
   finally{input.disabled=false;}
 };
-$("#clearRecentlyPlayed").onclick=async()=>{if(!confirm("Clear your recently played history?"))return;try{await playlistApi("/api/library/recent","DELETE");loadPersonalLibrary();}catch(error){alert(error.message);}};
-function appendPlaylistAction(element,song,inside=false){
-  const button=document.createElement("button");button.type="button";button.className="playlist-add";button.textContent=inside&&activePlaylist?.own?"Remove from playlist":"Save to a playlist";
-  button.onclick=async event=>{
-    event.stopPropagation();
-    if(!user)return showAccountGate();
-    if(inside&&activePlaylist?.own){
-      try{await playlistApi("/api/playlists/"+activePlaylist.id,"PATCH",{action:"remove",songId:song.id});await openPlaylist(activePlaylist.id);}catch(error){alert(error.message);}return;
-    }
-    try{
-      const owner=user.id;
-      const lists=await playlistApi("/api/playlists");
-      if(user?.id!==owner)return;
-      // A native select dialog provides named choices rather than asking for an ID.
-      const dialog=$("#playlistPicker");const select=$("#playlistPickerSelect");
-      select.replaceChildren(new Option("Create a new playlist","new"),...lists.map(list=>new Option(list.name,list.id)));
-      $("#playlistPickerSong").textContent=song.title;
-      dialog.hidden=false;select.focus();
-      $("#playlistPickerConfirm").onclick=async()=>{
-        const choice=select.value;dialog.hidden=true;
-        try{
-          const list=choice==="new"?await createPlaylist():{id:choice};
-          if(!list)return;
-          await playlistApi("/api/playlists/"+list.id,"PATCH",{action:"add",songId:song.id});
-          button.textContent="Added ✓";setTimeout(()=>{button.textContent="Save to a playlist";},1800);
-          if(!$("#library").hidden)loadPersonalLibrary();
-        }catch(error){alert(error.message);}
-      };
-    }catch(error){alert(error.message);}
-  };
-  element.append(button);
-}
-$("#playlistPickerClose").onclick=()=>{$("#playlistPicker").hidden=true;};
-async function openPlaylist(id){
-  const request=++playlistRequest,owner=user?.id;
-  view("playlist");activePlaylist=null;
-  $("#playlistTitle").textContent="Loading playlist…";$("#playlistMeta").textContent="";$("#playlistTracks").replaceChildren();$("#playlistStatus").textContent="";
-  for(const key of ["Rename","ShareSwitch","Copy","Delete"])$("#playlist"+key).hidden=true;
-  $("#playlistPlay").disabled=true;
-  try{
-    const list=await playlistApi("/api/playlists/"+encodeURIComponent(id));
-    if(request!==playlistRequest||owner!==user?.id||$("#playlist").hidden)return;
-    list.songs=hydratePlaylistTracks(list.songs);activePlaylist=list;
-    $("#playlistTitle").textContent=list.name;$("#playlistMeta").textContent=`${list.creator||"D50 listener"} · ${list.songs.length} tracks · ${list.shared?"Shared by link":"Private"}`;
-    $("#playlistPlay").disabled=!list.songs.length;
-    for(const key of ["Rename","ShareSwitch","Delete"])$("#playlist"+key).hidden=!list.own;
-    $("#playlistCopy").hidden=!list.shared;
-    $("#playlistShareSwitch").textContent=list.shared?"Make private":"Enable sharing";
-    rows($("#playlistTracks"),list.songs);
-    if(!list.songs.length)$("#playlistTracks").textContent="This playlist is empty.";
-  }catch(error){if(request===playlistRequest)$("#playlistStatus").textContent=error.message;}
-}
-$("#playlistPlay").onclick=()=>{if(activePlaylist?.songs.length)play(activePlaylist.songs[0],activePlaylist.songs,"playlist:"+activePlaylist.id);};
-async function updateActivePlaylist(body){const id=activePlaylist?.id;if(!id)return;try{await playlistApi("/api/playlists/"+id,"PATCH",body);await openPlaylist(id);}catch(error){$("#playlistStatus").textContent=error.message;}}
-$("#playlistRename").onclick=()=>{const name=prompt("New playlist name",activePlaylist?.name||"");if(name?.trim())updateActivePlaylist({action:"rename",name});};
-$("#playlistShareSwitch").onclick=()=>{if(activePlaylist)updateActivePlaylist({action:"share",shared:!activePlaylist.shared});};
-$("#playlistCopy").onclick=async()=>{if(!activePlaylist?.shared)return;const url=new URL("/",location.origin);url.searchParams.set("playlist",activePlaylist.id);try{await navigator.clipboard.writeText(url.href);$("#playlistStatus").textContent="Link copied.";}catch{prompt("Copy playlist link",url.href);}};
-$("#playlistDelete").onclick=async()=>{if(!activePlaylist?.own||!confirm("Delete this playlist? Songs stay in D50."))return;try{await playlistApi("/api/playlists/"+activePlaylist.id,"DELETE");activePlaylist=null;view("library");}catch(error){$("#playlistStatus").textContent=error.message;}};
+$("#clearRecentlyPlayed").onclick=async()=>{if(!confirm("Clear your recently played history?"))return;try{await musicApi("/api/library/recent","DELETE");loadPersonalLibrary();}catch(error){alert(error.message);}};
 let activeRelease=null, releaseRequest=0, editedRelease=null, releaseSelection=[], releaseAvailable=[];
 function renderReleases(container,items){
   container.replaceChildren();
@@ -1234,7 +1163,7 @@ function renderReleases(container,items){
 }
 async function loadDiscoverReleases(){
   const container=$("#discoverReleases");
-  try{const data=await playlistApi("/api/releases");if(!$("#discover").hidden)renderReleases(container,data);}
+  try{const data=await musicApi("/api/releases");if(!$("#discover").hidden)renderReleases(container,data);}
   catch(error){container.textContent=error.message;}
 }
 async function openRelease(id){
@@ -1242,9 +1171,9 @@ async function openRelease(id){
   $("#releaseTitle").textContent="Loading release…";$("#releaseMeta").textContent="";$("#releaseType").textContent="RELEASE";$("#releaseStatus").textContent="";$("#releaseCover").hidden=true;$("#releaseTracks").replaceChildren();
   $("#releasePlay").disabled=true;$("#releaseCopy").disabled=true;$("#releaseEdit").hidden=true;$("#releaseDelete").hidden=true;
   try{
-    const item=await playlistApi("/api/releases/"+encodeURIComponent(id));
+    const item=await musicApi("/api/releases/"+encodeURIComponent(id));
     if(request!==releaseRequest||owner!==user?.id||$("#release").hidden)return;
-    item.songs=hydratePlaylistTracks(item.songs);activeRelease=item;
+    item.songs=hydrateMusicTracks(item.songs);activeRelease=item;
     $("#releaseTitle").textContent=item.title;$("#releaseType").textContent=item.type.toUpperCase();
     $("#releaseMeta").textContent=`${item.artistName} · ${item.releaseDate} · ${item.songs.length} tracks`;
     if(item.coverUrl){$("#releaseCover").src=item.coverUrl;$("#releaseCover").hidden=false;}
@@ -1258,7 +1187,7 @@ $("#releaseBack").onclick=()=>activeRelease?openCreator(activeRelease.creatorId)
 $("#releasePlay").onclick=()=>{if(activeRelease?.songs.length)play(activeRelease.songs[0],activeRelease.songs,"release:"+activeRelease.id);};
 $("#releaseCopy").onclick=async()=>{if(!activeRelease)return;const url=new URL("/",location.origin);url.searchParams.set("release",activeRelease.id);try{await navigator.clipboard.writeText(url.href);$("#releaseStatus").textContent="Link copied.";}catch{prompt("Copy release link",url.href);}};
 $("#releaseEdit").onclick=()=>{if(activeRelease?.own)openReleaseEditor(activeRelease);};
-$("#releaseDelete").onclick=async()=>{if(!activeRelease?.own||!confirm("Delete this release? The individual songs stay in D50."))return;const item=activeRelease;try{await playlistApi("/api/releases/"+item.id,"DELETE");openCreator(item.creatorId);}catch(error){$("#releaseStatus").textContent=error.message;}};
+$("#releaseDelete").onclick=async()=>{if(!activeRelease?.own||!confirm("Delete this release? The individual songs stay in D50."))return;const item=activeRelease;try{await musicApi("/api/releases/"+item.id,"DELETE");openCreator(item.creatorId);}catch(error){$("#releaseStatus").textContent=error.message;}};
 function renderReleaseChoices(){
   const container=$("#releaseSongChoices");container.replaceChildren();
   const order=[...releaseSelection,...releaseAvailable.map(song=>song.id).filter(id=>!releaseSelection.includes(id))];
@@ -1286,7 +1215,7 @@ async function openReleaseEditor(item){
   $("#releaseFormTitle").value=item?.title||"";$("#releaseFormType").value=item?.type||"single";
   const today=new Date().toISOString().slice(0,10);$("#releaseFormDate").max=today;$("#releaseFormDate").value=item?.releaseDate||today;
   try{
-    const data=await playlistApi("/api/creators/"+encodeURIComponent(owner));
+    const data=await musicApi("/api/creators/"+encodeURIComponent(owner));
     if(user?.id!==owner||$("#releaseEditor").hidden)return;
     releaseAvailable=data.songs;releaseSelection=(item?.songs||[]).map(song=>song.id).filter(id=>releaseAvailable.some(song=>song.id===id));
     renderReleaseChoices();$("#releaseFormStatus").textContent="";submit.disabled=false;
@@ -1296,7 +1225,7 @@ $("#releaseEditorBack").onclick=()=>{if(user)openCreator(user.id);else view("hom
 $("#releaseForm").onsubmit=async event=>{
   event.preventDefault();const button=event.currentTarget.querySelector("button[type=submit]");button.disabled=true;
   try{
-    const data=await playlistApi("/api/releases","POST",{id:editedRelease?.id,title:$("#releaseFormTitle").value,type:$("#releaseFormType").value,releaseDate:$("#releaseFormDate").value,trackIds:releaseSelection});
+    const data=await musicApi("/api/releases","POST",{id:editedRelease?.id,title:$("#releaseFormTitle").value,type:$("#releaseFormType").value,releaseDate:$("#releaseFormDate").value,trackIds:releaseSelection});
     await openRelease(data.id);
   }catch(error){$("#releaseFormStatus").textContent=error.message;}finally{button.disabled=false;}
 };
@@ -1315,9 +1244,9 @@ $("#shareQr").onerror=()=>{$("#shareStatus").textContent="QR unavailable. You ca
 async function openSharedSong(id){
   const request=++sharedSongRequest,owner=user?.id;view("sharedSong");$("#sharedSongTitle").textContent="Loading song…";$("#sharedSongArtist").textContent="";$("#sharedSongCover").hidden=true;$("#sharedSongTrack").replaceChildren();$("#sharedSongStatus").textContent="";
   try{
-    const item=await playlistApi("/api/share/song/"+encodeURIComponent(id));
+    const item=await musicApi("/api/share/song/"+encodeURIComponent(id));
     if(request!==sharedSongRequest||owner!==user?.id||$("#sharedSong").hidden)return;
-    const song=hydratePlaylistTracks([item])[0];$("#sharedSongTitle").textContent=song.title;setCreatorByline($("#sharedSongArtist"),song);
+    const song=hydrateMusicTracks([item])[0];$("#sharedSongTitle").textContent=song.title;setCreatorByline($("#sharedSongArtist"),song);
     if(song.coverUrl){$("#sharedSongCover").src=song.coverUrl;$("#sharedSongCover").hidden=false;}
     rows($("#sharedSongTrack"),[song]);
   }catch(error){if(request===sharedSongRequest)$("#sharedSongStatus").textContent=error.message;}
@@ -1352,7 +1281,7 @@ window.addEventListener("resize",positionSongActionMenu);
 document.addEventListener("scroll",event=>{
   if(openSongActionMenu&&!openSongActionMenu.panel.contains(event.target))closeSongActionMenu();
 },true);
-function createSongActions(song, categoryPicker=null, deleteButton=null, inPlaylist=false) {
+function createSongActions(song, categoryPicker=null, deleteButton=null) {
   const wrapper=document.createElement("div");wrapper.className="song-actions";
   const anchor=document.createElement("button");anchor.type="button";anchor.className="song-actions-trigger";anchor.textContent="⋯";
   anchor.setAttribute("aria-label","More actions for "+song.title);anchor.setAttribute("aria-expanded","false");
@@ -1362,11 +1291,8 @@ function createSongActions(song, categoryPicker=null, deleteButton=null, inPlayl
     closeSongActionMenu();
     const panel=document.createElement("div");panel.id="songActionPopover";panel.className="song-actions-panel";panel.setAttribute("role","group");panel.setAttribute("aria-label","Actions for "+song.title);
     const title=document.createElement("strong");title.className="song-action-title";title.textContent=song.title;panel.append(title);
-    const queueMenu=createQueueInjector(song);
-    queueMenu.querySelectorAll("button").forEach(button=>{button.addEventListener("click",()=>closeSongActionMenu(true));});
-    panel.append(queueMenu);
     if(categoryPicker&&!categoryPicker.hidden){const label=document.createElement("label");label.textContent="Assign category";label.append(categoryPicker);panel.append(label);}
-    appendPlaylistAction(panel,song,inPlaylist);appendSongShare(panel,song);
+    appendSongShare(panel,song);
     const similar=document.createElement("button");similar.type="button";similar.textContent="Find similar songs";similar.onclick=()=>openSimilarSongs(song);panel.append(similar);
     if(deleteButton&&!deleteButton.hidden)panel.append(deleteButton);
     panel.addEventListener("click",event=>{event.stopPropagation();if(event.target.closest("button"))closeSongActionMenu(true);});
@@ -1383,12 +1309,10 @@ function appendSongShare(element,song){
 }
 let initialSong=new URLSearchParams(location.search).get("song");
 let initialRelease=new URLSearchParams(location.search).get("release");
-let initialPlaylist=new URLSearchParams(location.search).get("playlist");
 let initialArtist = new URLSearchParams(location.search).get("artist");
 function openInitialArtist() {
   if(initialSong){const id=initialSong;initialSong=null;openSharedSong(id);return;}
   if (initialRelease) {const id=initialRelease;initialRelease=null;openRelease(id);return;}
-  if (initialPlaylist) {const id=initialPlaylist;initialPlaylist=null;openPlaylist(id);return;}
   if (!initialArtist) return;
   const id = initialArtist;
   initialArtist = null;
@@ -1466,8 +1390,9 @@ function rows(el, list) {
     deleteButton.onclick = () => deleteSong(s);
     appendManagerAccountShortcut(r, s, "row-account-shortcut");
     select.remove();deleteButton.remove();
-    const actions=createSongActions(s,select,deleteButton,el.id==="playlistTracks");
-    r.querySelector("span").append(actions);
+    const actions=createSongActions(s,select,deleteButton);
+    const controls=document.createElement("div");controls.className="direct-song-controls";controls.append(createQueueInjector(s),actions);
+    r.querySelector("span").append(controls);
     el.append(r);
   });
   updateActiveSong();
@@ -2281,7 +2206,8 @@ function createHomeSongCard(song, rowSongs, scopeName) {
   card.onclick = () => toggleSong(song, rowSongs, scopeName);
   appendManagerAccountShortcut(card, song, "song-account-shortcut");
   picker.remove();
-  card.append(createSongActions(song,picker));
+  const controls=document.createElement("div");controls.className="direct-song-controls";controls.append(createQueueInjector(song),createSongActions(song,picker));
+  card.append(controls);
   return card;
 }
 function renderHomeSongRows(appendRecent = false) {
@@ -2532,12 +2458,11 @@ async function deleteSong(song) {
   }
   creatorPlayback.delete(song.id);
   discoveryTracks.delete(song.id);
-  playlistTrackCache.delete(song.id);
+  musicTrackCache.delete(song.id);
   creatorTracks = creatorTracks.filter(item => item.id !== song.id);
   await load();
   if (!$("#creator").hidden && creatorId) await openCreator(creatorId);
   if (!$("#discover").hidden) await loadDiscovery();
-  if (!$("#playlist").hidden && activePlaylist) await openPlaylist(activePlaylist.id);
   if (!$("#release").hidden && activeRelease) await openRelease(activeRelease.id);
 }
 const deleteManagedSong = deleteSong;
@@ -2886,7 +2811,7 @@ function renderMyCategoriesManager() {
       const songLikes = document.createElement("small");
       songLikes.className = "manager-like-total";
       songLikes.textContent = `♥ ${Number(song.likedCount || 0)} public ${Number(song.likedCount || 0) === 1 ? "like" : "likes"}`;
-      details.append(title, source, songLikes);
+      details.append(title, source, songLikes, createQueueInjector(song));
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "remove-category-track";
@@ -4540,7 +4465,7 @@ async function renderCreatorPoolAdmin() {
 async function renderArtistVerification(){
   const panel=$("#artistVerificationPanel");if(!panel)return;panel.replaceChildren();
   try{
-    const data=await playlistApi("/api/admin/artist-verification");
+    const data=await musicApi("/api/admin/artist-verification");
     if(user?.adminMode!=="master")return;
     if(!data.length)panel.textContent="No artist profiles.";
     for(const artist of data){
@@ -4550,7 +4475,7 @@ async function renderArtistVerification(){
       button.onclick=async()=>{
         const reason=prompt(artist.verified?"Reason for removing badge":"Confirm you have reviewed the artist identity and record the reason:");
         if(!reason?.trim())return;button.disabled=true;
-        try{await playlistApi("/api/admin/artist-verification/"+encodeURIComponent(artist.id),"POST",{verified:!artist.verified,reason});await renderArtistVerification();await load();}
+        try{await musicApi("/api/admin/artist-verification/"+encodeURIComponent(artist.id),"POST",{verified:!artist.verified,reason});await renderArtistVerification();await load();}
         catch(error){alert(error.message);button.disabled=false;}
       };row.append(label,button);panel.append(row);
     }
@@ -4969,7 +4894,7 @@ function openReportForSong(songId) {
   $("#reportContentButton").textContent = "Report";
   const select = $("#reportSongSelect");
   select.replaceChildren(new Option("Select a song…", ""));
-  [...new Map([...songs, ...creatorTracks, ...discoveryTracks.values(), ...playlistTrackCache.values()].map(song => [song.id, song])).values()]
+  [...new Map([...songs, ...creatorTracks, ...discoveryTracks.values(), ...musicTrackCache.values()].map(song => [song.id, song])).values()]
     .sort((left, right) => String(left.title).localeCompare(String(right.title)))
     .forEach((song) =>
       select.append(new Option(song.title || "Untitled track", song.id)),
@@ -5453,8 +5378,8 @@ $("#accountAction").onclick = async () => {
     adminCatalog=[];adminCatalogTotal=0;adminCatalogHasMore=false;adminCatalogRequest++;$("#storageLabel").textContent="—";$("#adminCatalogQuery").value="";renderUploadedSongsManager();
     discoveryRelated="";discoveryGenre="";discoveryMatches=[];discoveryRequest++;discoveryTracks.clear();
     $("#expandedPlayer").hidden=true;$("#sharePanel").hidden=true;sharedSongRequest++;
-    activeRelease=null;releaseRequest++;releaseAvailable=[];releaseSelection=[];activePlaylist=null;playlistTrackCache.clear();playlistRequest++;libraryPlaylistRequest++;$("#playlistPicker").hidden=true;
-    $("#personalPlaylists").replaceChildren();$("#recentlyPlayedSongs").replaceChildren();$("#playlistTracks").replaceChildren();
+    activeRelease=null;releaseRequest++;releaseAvailable=[];releaseSelection=[];musicTrackCache.clear();historyRequest++;
+    $("#recentlyPlayedSongs").replaceChildren();
     songs = [];
     categories = [];
     managedUploads = [];
