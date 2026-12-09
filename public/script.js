@@ -2,6 +2,9 @@ const $ = (s) => document.querySelector(s),
   $$ = (s) => document.querySelectorAll(s);
 let songs = [],
   savedSongs = [],
+  creatorTracks = [],
+  creatorPlayback = new Map(),
+  creatorId = null,
   categories = [],
   managedUploads = [],
   user = null,
@@ -258,13 +261,13 @@ function view(id) {
   if (id === "upload") maybeShowUploadWarning();
 }
 $$("[data-v]").forEach((b) => (b.onclick = () => view(b.dataset.v)));
-const active = () => songs.find((song) => song.id === currentId);
+const active = () => queueSongById(currentId);
 const queueSongById = (id) =>
   songs.find((song) => song.id === id) ||
-  managedUploads.find((song) => song.id === id);
+  managedUploads.find((song) => song.id === id) || creatorTracks.find((song) => song.id === id) || savedSongs.find((song) => song.id === id) || creatorPlayback.get(id);
 function queueSongs() {
   return queue
-    .map((id) => songs.find((song) => song.id === id))
+    .map(queueSongById)
     .filter(
       (song) => song && (queueScope !== "songs" || Boolean(song.liked)),
     );
@@ -640,6 +643,7 @@ function updateMediaSessionPlaybackState() {
 }
 
 function startSongAudio(s, scope, scopeName, preservedUpcoming) {
+  creatorPlayback = new Map(scope.map(song => [song.id, song]));
   queue = scope.map((song) => song.id);
   queueScope = scopeName;
   currentId = s.id;
@@ -752,6 +756,87 @@ function updateInlinePlayButtons() {
       });
   });
 }
+function setCreatorByline(el, song) {
+  el.replaceChildren();
+  const name = document.createElement("button");
+  name.type = "button";
+  name.className = "creator-link";
+  name.textContent = song.uploaderName || "D50 Artist";
+  const id = song.ownerId || song.uploadedBy;
+  name.disabled = !id;
+  name.onclick = (event) => { event.stopPropagation(); if (id) openCreator(id); };
+  el.append(name, document.createTextNode(song.aiGenerated ? ` · AI-assisted${song.aiTool ? " · " + song.aiTool : ""}` : " · AI not declared"));
+}
+let creatorRequest = 0;
+async function openCreator(id) {
+  const request = ++creatorRequest;
+  view("creator");
+  $("#creatorProfileForm").hidden = true;
+  $("#creatorAvatar").hidden = true;
+  $("#creatorName").textContent = "Loading artist…";
+  $("#creatorBio").textContent = "";
+  $("#creatorTrackCount").textContent = "";
+  $("#creatorMessage").textContent = "";
+  $("#creatorSongs").replaceChildren();
+  $("#copyCreatorLink").disabled = true;
+  try {
+    const response = await apiFetch("/api/creators/" + encodeURIComponent(id), { cache: "no-store" });
+    const data = await response.json();
+    if (request !== creatorRequest || $("#creator").hidden) return;
+    if (!response.ok) throw new Error(data.error || "Artist unavailable.");
+    creatorId = id;
+    creatorTracks = data.songs.map(song => songs.find(item => item.id === song.id) || song);
+    const profile = data.profile;
+    $("#creatorName").textContent = profile.name;
+    $("#creatorBio").textContent = profile.bio || "No bio yet.";
+    $("#creatorTrackCount").textContent = `${creatorTracks.length} published songs`;
+    if (profile.imageUrl) { $("#creatorAvatar").src = profile.imageUrl; $("#creatorAvatar").hidden = false; }
+    $("#copyCreatorLink").disabled = false;
+    if (user?.id === id && !user.banned) {
+      $("#creatorProfileForm").reset();
+      $("#creatorEditName").value = profile.name;
+      $("#creatorEditBio").value = profile.bio;
+      $("#creatorProfileForm").hidden = false;
+    }
+    rows($("#creatorSongs"), creatorTracks);
+  } catch (error) {
+    if (request !== creatorRequest) return;
+    $("#creatorName").textContent = "Artist unavailable";
+    $("#creatorMessage").textContent = error.message;
+  }
+}
+$("#myCreatorProfile").onclick = () => { if (user) openCreator(user.id); };
+$("#copyCreatorLink").onclick = async () => {
+  if (!creatorId) return;
+  const url = new URL("/", location.origin);
+  url.searchParams.set("artist", creatorId);
+  try { await navigator.clipboard.writeText(url.href); $("#creatorMessage").textContent = "Artist link copied."; }
+  catch { prompt("Copy artist link", url.href); }
+};
+$("#creatorProfileForm").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button[type=submit]");
+  button.disabled = true;
+  try {
+    const response = await apiFetch("/api/creator/profile", { method: "POST", body: new FormData(form) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Profile update failed.");
+    if (!user || user.id !== data.id) return;
+    user.creatorProfile = data;
+    await load();
+    await openCreator(data.id);
+    $("#creatorMessage").textContent = "Profile saved.";
+  } catch (error) { $("#creatorMessage").textContent = error.message; }
+  finally { button.disabled = false; }
+};
+let initialArtist = new URLSearchParams(location.search).get("artist");
+function openInitialArtist() {
+  if (!initialArtist) return;
+  const id = initialArtist;
+  initialArtist = null;
+  openCreator(id);
+}
 function rows(el, list) {
   el.innerHTML = "";
   list.forEach((s) => {
@@ -765,6 +850,32 @@ function rows(el, list) {
       '<button class="inline-play" aria-label="Play">▶</button><i>◎</i><span><b></b><small>Stored on this PC</small></span><em>Local upload</em><select class="category-select"><option value="">No category</option></select><button class="heart">♡</button><button class="del">Delete</button>';
     appendAdminBoostHearts(r, s);
     r.querySelector("b").textContent = s.title;
+    setCreatorByline(r.querySelector("small"), s);
+    r.querySelector("em").textContent = s.aiGenerated ? "AI-assisted" : "AI not declared";
+    if (el.id === "creatorSongs" && user?.id === (s.ownerId || s.uploadedBy) && !user.banned) {
+      const disclosure = document.createElement("button");
+      disclosure.type = "button";
+      disclosure.className = "creator-link";
+      disclosure.textContent = s.aiGenerated ? "Edit AI info" : "Declare AI info";
+      disclosure.onclick = async () => {
+        if (!confirm("Confirm this track was created with AI assistance and you have permission to share its music, vocals and cover art on D50.")) return;
+        const aiTool = prompt("AI tool (optional)", s.aiTool || "");
+        if (aiTool === null) return;
+        disclosure.disabled = true;
+        try {
+          const response = await apiFetch("/api/songs/" + encodeURIComponent(s.id) + "/ai-disclosure", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ aiGenerated: true, rightsConfirmed: true, aiTool })
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "Update failed.");
+          await load();
+          await openCreator(user.id);
+        } catch (error) { alert(error.message); }
+        finally { disclosure.disabled = false; }
+      };
+      r.querySelector("span").append(disclosure);
+    }
     const artwork = r.querySelector("i");
     if (s.coverUrl) {
       artwork.classList.add("row-cover-art");
@@ -806,7 +917,7 @@ function rows(el, list) {
         toggleSong(s, list, el.id);
       });
       r.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
+        if (event.target.closest("button, select, option") || (event.key !== "Enter" && event.key !== " ")) return;
         event.preventDefault();
         toggleSong(s, list, el.id);
       });
@@ -1026,7 +1137,7 @@ function render() {
   renderCategories();
   renderCreatorStats();
   renderManagerAccountFilter();
-  if (nextUpIds.some((id) => !songs.some((song) => song.id === id)))
+  if (nextUpIds.some((id) => !queueSongById(id)))
     fillNextUp(nextUpIds);
   else renderNextUp();
   updateActiveSong();
@@ -1685,6 +1796,7 @@ function createHomeSongCard(song, rowSongs, scopeName) {
   card.innerHTML =
     '<i>◎</i><button class="card-play" aria-label="Play">▶</button><button class="card-delete" aria-label="Delete song" title="Delete song">🗑</button><b></b><small>Local upload · D50</small><div class="card-like-wrap"><button class="heart" aria-label="Like song">♡</button><span class="song-like-count">0</span></div><select class="category-select"><option value="">No category</option></select>';
   card.querySelector("b").textContent = song.title;
+  setCreatorByline(card.querySelector("small"), song);
   appendAdminBoostHearts(card, song);
   const artwork = card.querySelector("i");
   if (song.coverUrl) {
@@ -1929,7 +2041,10 @@ async function deleteSong(song) {
     queue = [];
     nextUpIds = [];
   }
+  creatorPlayback.delete(song.id);
+  creatorTracks = creatorTracks.filter(item => item.id !== song.id);
   await load();
+  if (!$("#creator").hidden && creatorId) await openCreator(creatorId);
 }
 const deleteManagedSong = deleteSong;
 function renderUploadedSongsManager() {
@@ -2292,7 +2407,7 @@ function renderRecommendations(refresh = false) {
     recommendationIds = randomRecommendationIds();
   }
   const picks = recommendationIds
-    .map((id) => songs.find((song) => song.id === id))
+    .map(queueSongById)
     .filter(Boolean);
   if (!picks.length) {
     const empty = document.createElement("p");
@@ -2396,6 +2511,7 @@ async function load() {
   render();
   updateSongLoadStatus();
   rearmSongLoadObserver();
+  openInitialArtist();
 }
 
 function updateSongLoadStatus(message = "") {
@@ -2585,7 +2701,7 @@ $("#play").onclick = () => {
   if (!song) return;
   if (!user && !guestPreviewActive) {
     const currentScope = queue
-      .map((id) => songs.find((item) => item.id === id))
+      .map(queueSongById)
       .filter(Boolean);
     play(song, currentScope.length ? currentScope : songs, queueScope);
     return;
@@ -4058,7 +4174,7 @@ function openReportForSong(songId) {
   $("#reportContentButton").textContent = "Report";
   const select = $("#reportSongSelect");
   select.replaceChildren(new Option("Select a song…", ""));
-  [...songs]
+  [...new Map([...songs, ...creatorTracks].map(song => [song.id, song])).values()]
     .sort((left, right) => String(left.title).localeCompare(String(right.title)))
     .forEach((song) =>
       select.append(new Option(song.title || "Untitled track", song.id)),
@@ -4066,7 +4182,7 @@ function openReportForSong(songId) {
   select.value = songId;
   $("#reportReasonInput").value = "";
   $("#reportContentLocation").textContent =
-    `Content location: ${songs.find((song) => song.id === songId)?.url || songId}`;
+    `Content location: ${queueSongById(songId)?.url || songId}`;
   $("#reportNoticeEmail").value = user?.email || "";
   $("#reportElectronicSignature").value = "";
   $("#reportUserDeclaration").checked = false;
@@ -4098,7 +4214,7 @@ function updateReportSubmitState() {
 $("#reportSongSelect").addEventListener("change", () => {
   const songId = $("#reportSongSelect").value;
   $("#reportContentLocation").textContent = songId
-    ? `Content location: ${songs.find((song) => song.id === songId)?.url || songId}`
+    ? `Content location: ${queueSongById(songId)?.url || songId}`
     : "";
   updateReportSubmitState();
 });
@@ -4240,6 +4356,7 @@ function updateProfile() {
     localStorage.setItem("d50_hidden_default_rows", "[]");
   }
   $("#profileEmail").textContent = user.email;
+  $("#myCreatorProfile").hidden = false;
   $("#accessBadge").textContent =
     user.adminMode === "master"
       ? "◆ Master Admin"
@@ -4335,6 +4452,8 @@ function updateGuestProfile() {
     localStorage.setItem("d50_hidden_default_rows", "[]");
   }
   $("#profileEmail").textContent = "Guest";
+  $("#myCreatorProfile").hidden = true;
+  creatorTracks = []; creatorId = null; creatorPlayback.clear(); creatorRequest++;
   $("#accessBadge").textContent = "Guest";
   $("#trialTimer").textContent = `${remaining} of 5 free listens left`;
   $("#topAccess").textContent = `Guest · ${remaining}/5 * 10sec`;

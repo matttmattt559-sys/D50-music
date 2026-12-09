@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261209-song-scroll-34" />
+    <link rel="stylesheet" href="style.css?v=20261209-creator-35" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -145,6 +145,7 @@
         <button id="manageGroupSubscription" class="cancel-subscription-link" type="button" hidden>
           Manage Group Subscription
         </button>
+        <button id="myCreatorProfile" class="cancel-subscription-link" type="button" hidden>My artist profile</button>
         <button id="accountAction" class="logout" hidden>Log out</button>
       </div>
     </aside>
@@ -267,6 +268,23 @@
         <h1 id="categoryTitle">Category</h1>
         <div id="categorySongs"></div>
       </section>
+      <section id="creator" hidden>
+        <button data-v="home" type="button" class="primary-button">← Home</button>
+        <div class="creator-profile-header">
+          <img id="creatorAvatar" alt="" hidden />
+          <div><p class="eye">D50 ARTIST</p><h1 id="creatorName">Artist</h1><p id="creatorBio"></p>
+          <p id="creatorTrackCount"></p><button id="copyCreatorLink" type="button">Copy artist link</button></div>
+        </div>
+        <form id="creatorProfileForm" class="creator-profile-editor" hidden>
+          <h2>Edit your public profile</h2>
+          <label>Artist name<input name="name" id="creatorEditName" maxlength="60" required /></label>
+          <label>Bio<textarea name="bio" id="creatorEditBio" maxlength="500" rows="3"></textarea></label>
+          <label>Profile image (JPG/PNG, max 2 MB)<input name="cover" type="file" accept=".jpg,.jpeg,.png" /></label>
+          <button type="submit" class="primary-button">Save profile</button>
+        </form>
+        <p id="creatorMessage" role="status"></p>
+        <h2>Music</h2><div id="creatorSongs"></div>
+      </section>
       <section id="upload" hidden>
         <p class="eye">D50 CREATOR ACCESS</p>
         <h1>Upload music</h1>
@@ -319,6 +337,13 @@
           <fieldset class="upload-categories">
             <legend>Select Categories</legend>
             <div id="uploadCategoryChoices" class="category-checklist"></div>
+          </fieldset>
+          <fieldset class="creator-disclosure">
+            <legend>AI music &amp; upload rights</legend>
+            <label><input type="checkbox" name="aiGenerated" value="yes" required /> I confirm this track was created with AI assistance.</label>
+            <label>AI tool (optional)<input name="aiTool" maxlength="80" placeholder="e.g. Suno, Udio" /></label>
+            <label><input type="checkbox" name="rightsConfirmed" value="yes" required /> I have permission to share the music, vocals and cover art on D50.</label>
+            <a href="/legal/terms.html" target="_blank" rel="noopener">Read upload terms</a>
           </fieldset>
           <button>Upload song</button>
         </form>
@@ -697,6 +722,6 @@
       </div>
     </div>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261209-song-scroll-34"></script>
+    <script src="script.js?v=20261209-creator-35"></script>
   </body>
 </html>

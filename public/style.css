@@ -5265,3 +5265,15 @@ button {
 .report-content-location { overflow-wrap: anywhere; font-size: 12px; color: #b6afc8; }
 .report-declaration { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; line-height: 1.45; }
 .report-declaration input { margin-top: 3px; flex: 0 0 auto; }
+
+/* Creator profiles */
+.creator-profile-header { display:flex; gap:20px; align-items:center; padding:24px 0; flex-wrap:wrap; }
+.creator-profile-header img { width:100px; height:100px; border-radius:50%; object-fit:cover; }
+.creator-profile-header p { overflow-wrap:anywhere; max-width:60ch; }
+.creator-profile-editor, .creator-disclosure { display:grid; gap:12px; padding:16px; margin:16px 0; border:1px solid #514765; border-radius:12px; }
+.creator-profile-editor[hidden] { display:none; }
+.creator-profile-editor label, .creator-disclosure label { display:block; }
+.creator-profile-editor input, .creator-profile-editor textarea, .creator-disclosure input:not([type=checkbox]) { display:block; width:100%; margin-top:6px; }
+.creator-disclosure input[type=checkbox] { width:auto !important; display:inline-block !important; margin-right:6px; }
+.creator-link { color:#92dcf5; background:transparent; border:0; padding:0; text-align:left; font:inherit; text-decoration:underline; cursor:pointer; }
+.creator-link:disabled { text-decoration:none; cursor:default; }
