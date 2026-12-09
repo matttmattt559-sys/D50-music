@@ -45,6 +45,7 @@ let songs = [],
   nextUpIds = [],
   queueScope = "all";
 let manualQueueSlots = Array(4).fill(null);
+const playedInSequence = new Set();
 let queueSlotVersions = Array(4).fill(0), queueSlotRevision = 0;
 let shuffleOn = false;
 let signupMode = false;
@@ -313,7 +314,7 @@ function orderedUpcomingCandidates() {
   const combined = [...rotated, ...songs];
   const seen = new Set();
   return combined.filter((song) => {
-    if (!song || song.id === currentId || seen.has(song.id)) return false;
+    if (!song || song.id === currentId || playedInSequence.has(song.id) || seen.has(song.id)) return false;
     seen.add(song.id);
     return true;
   });
@@ -330,11 +331,9 @@ function fillNextUp(preservedIds = [], excludedIds = []) {
   if(shuffleOn){
     for(let i=candidates.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[candidates[i],candidates[j]]=[candidates[j],candidates[i]];}
   }
-  for(let i=0;i<4;i++){const id=preservedIds[i];if(!next[i]&&id&&id!==currentId&&!excluded.has(id)&&!used.has(id)&&queueSongById(id)){next[i]=id;used.add(id);}}
+  for(let i=0;i<4;i++){const id=preservedIds[i];if(!next[i]&&id&&id!==currentId&&!playedInSequence.has(id)&&!excluded.has(id)&&!used.has(id)&&queueSongById(id)){next[i]=id;used.add(id);}}
   const picks=[...new Set(candidates.map(song=>song.id).filter(id=>!used.has(id)))];
-  const repeatPool=orderedUpcomingCandidates().filter(song=>!excluded.has(song.id)&&!used.has(song.id));
-  let repeatIndex=0;
-  for(let i=0;i<4;i++)if(!next[i])next[i]=picks.shift()||(repeatPool.length?repeatPool[repeatIndex++%repeatPool.length].id:null);
+  for(let i=0;i<4;i++)if(!next[i])next[i]=picks.shift()||null;
   nextUpIds=next;renderNextUp();
 }
 function removeUpcomingAt(index) {
@@ -346,8 +345,7 @@ function removeUpcomingAt(index) {
   nextUpIds[index]=null;
   if(currentId){
     const candidates=orderedUpcomingCandidates().filter(song=>song.id!==removedId&&!nextUpIds.includes(song.id));
-    const fallback=orderedUpcomingCandidates().filter(song=>song.id!==removedId);
-    const pool=candidates.length?candidates:fallback;
+    const pool=candidates;
     if(pool.length)nextUpIds[index]=pool[shuffleOn?Math.floor(Math.random()*pool.length):0].id;
   }
   renderNextUp();
@@ -781,6 +779,9 @@ function startSongAudio(s, scope, scopeName, preservedUpcoming, options={}) {
     preservedUpcoming=nextUpIds.slice(consumed+1);
   }else if(Number.isInteger(consumed))preservedUpcoming=nextUpIds;
   currentId = s.id;
+  playedInSequence.add(s.id);
+  audio.loop=false;
+  audio.preload="none";
   audio.src = s.url;
   updateMediaSessionMetadata(s);
   $("#now").textContent = s.title;
@@ -815,7 +816,7 @@ async function play(
   options = {},
 ) {
   if(options.automatic) {if(checkPlaybackDeadline(Date.now(),true)) return;}
-  else beginManualPlayback();
+  else {beginManualPlayback();if(audio.ended&&!Number.isInteger(options.consumeQueueIndex)&&!orderedUpcomingCandidates().length)playedInSequence.clear();}
   const requestNumber = ++playbackRequest;
   const listenerId = user?.id;
   listenMeasurement = null;
@@ -873,7 +874,7 @@ async function play(
 function toggleSong(s, scope = songs, scopeName = "all") {
   if (currentId === s.id && audio.src) {
     if (!user && !guestPreviewActive) return play(s, scope, scopeName);
-    if (audio.paused) { beginManualPlayback(); if(audio.ended)audio.currentTime=0; audio.play().catch(()=>{}); }
+    if (audio.paused) { beginManualPlayback(); if(audio.ended){if(!orderedUpcomingCandidates().length&&!manualQueueSlots.some(Boolean))playedInSequence.clear();playedInSequence.add(s.id);fillNextUp(nextUpIds);audio.currentTime=0;} audio.play().catch(()=>{}); }
     else audio.pause();
     return;
   }
@@ -3266,7 +3267,7 @@ $("#play").onclick = () => {
     return;
   }
   beginManualPlayback();
-  if(audio.ended)audio.currentTime=0;
+  if(audio.ended){if(!orderedUpcomingCandidates().length&&!manualQueueSlots.some(Boolean))playedInSequence.clear();playedInSequence.add(song.id);fillNextUp(nextUpIds);audio.currentTime=0;}
   audio.play().catch(()=>{});
 };
 audio.addEventListener("play", () => {
@@ -3304,8 +3305,12 @@ $("#shuffle").onclick = () => {
 function step(n, options = {}) {
   const activeScope = queueScope;
   const available = queueSongs();
+  if(n>0){
+    // Skip already played automatic entries. Manual repeats remain intentional.
+    fillNextUp(nextUpIds);
+  }
   if (n > 0 && nextUpIds.some(Boolean)) {
-    const firstIndex=nextUpIds.findIndex(id=>id&&queueSongById(id));
+    const firstIndex=nextUpIds.findIndex((id,index)=>id&&queueSongById(id)&&(manualQueueSlots[index]===id||!playedInSequence.has(id)));
     const scheduled = firstIndex>=0?queueSongById(nextUpIds[firstIndex]):null;
     if (scheduled) {
       const nextScope = available.some((song) => song.id === scheduled.id)
@@ -3313,6 +3318,12 @@ function step(n, options = {}) {
         : [...available, scheduled];
       return play(scheduled, nextScope, activeScope, null, {...options,consumeQueueIndex:firstIndex,consumeQueueVersion:queueSlotVersions[firstIndex]});
     }
+  }
+  if(n>0){
+    const remaining=orderedUpcomingCandidates();
+    if(!remaining.length){updatePlayButton();return;}
+    const song=remaining[shuffleOn?Math.floor(Math.random()*remaining.length):0];
+    return play(song,available.includes(song)?available:[...available,song],activeScope,null,options);
   }
   if (!available.length) return;
   if (shuffleOn) {
@@ -5375,7 +5386,7 @@ $("#authForm").onsubmit = async (event) => {
   currentId = null;
   queue = [];
   nextUpIds = [];
-  manualQueueSlots=Array(4).fill(null);queueSlotVersions=Array(4).fill(0);
+  manualQueueSlots=Array(4).fill(null);queueSlotVersions=Array(4).fill(0);playedInSequence.clear();
   $("#now").textContent = "Choose a song";
   $("#nowArtist").textContent="D50 Music";
   syncProgress();
@@ -5407,7 +5418,7 @@ $("#accountAction").onclick = async () => {
     queue = [];
     currentId = null;
     nextUpIds = [];
-    manualQueueSlots=Array(4).fill(null);queueSlotVersions=Array(4).fill(0);
+    manualQueueSlots=Array(4).fill(null);queueSlotVersions=Array(4).fill(0);playedInSequence.clear();
     guestPreviewActive = false;
     guestListenCount = 0;
     localStorage.setItem("d50_guest_listens", "0");
