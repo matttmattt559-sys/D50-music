@@ -568,6 +568,14 @@ async function initializePostgresSchema() {
     currency TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
+  await postgres.query(`ALTER TABLE affiliate_commissions
+    ADD COLUMN IF NOT EXISTS approved_amount INTEGER,
+    ADD COLUMN IF NOT EXISTS approved_by TEXT,
+    ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS paid_amount INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS paid_by TEXT,
+    ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS payment_reference TEXT`);
   await postgres.query("CREATE INDEX IF NOT EXISTS affiliate_commissions_affiliate_idx ON affiliate_commissions (affiliate_user_id)");
   await postgres.query("CREATE INDEX IF NOT EXISTS affiliate_commissions_payment_idx ON affiliate_commissions (payment_intent_id)");
   await postgres.query(
@@ -1431,13 +1439,15 @@ async function saveAffiliateCommission(session, affiliate, buyerUserId) {
   }
 }
 
-async function affiliateCommissionSummary(affiliateUserId) {
+async function affiliateCommissionSummary(affiliateUserId, includeEntries = false) {
   let entries;
   if (DATABASE_PROVIDER === "postgres") {
     const result = await postgres.query(
       `SELECT gross_amount AS "grossAmount", refunded_amount AS "refundedAmount",
-              commission_amount AS "commissionAmount"
-       FROM affiliate_commissions WHERE affiliate_user_id = $1`,
+              commission_amount AS "commissionAmount", session_id AS "sessionId",
+              approved_amount AS "approvedAmount", paid_amount AS "paidAmount",
+              payment_reference AS "paymentReference", created_at AS "createdAt"
+       FROM affiliate_commissions WHERE affiliate_user_id = $1 ORDER BY created_at DESC`,
       [affiliateUserId],
     );
     entries = result.rows;
@@ -1449,8 +1459,10 @@ async function affiliateCommissionSummary(affiliateUserId) {
     currency: "DKK",
     ratePercent: AFFILIATE_COMMISSION_RATE,
     paidPurchases: entries.filter((entry) => Number(entry.refundedAmount) < Number(entry.grossAmount)).length,
-    estimatedUnpaidOre: entries.reduce((sum, entry) => sum + Number(entry.commissionAmount), 0),
-    payoutsEnabled: false,
+    estimatedUnpaidOre: entries.reduce((sum, entry) => sum + Math.max(0, entry.commissionAmount - (entry.paidAmount || 0)), 0),
+    paidOre: entries.reduce((sum, entry) => sum + (entry.paidAmount || 0), 0),
+    adjustmentOre: entries.reduce((sum, entry) => sum + Math.max(0, (entry.paidAmount || 0) - entry.commissionAmount), 0),
+    ...(includeEntries ? { entries, manualReview: Boolean(postgres) } : {}),
   };
 }
 
@@ -2839,7 +2851,7 @@ app.get("/api/affiliate/earnings", auth, async (request, response) => {
 
 app.get("/api/admin/affiliate/approved", auth, masterOnly, async (_request, response) => {
   const affiliates = readUsers()
-    .filter((entry) => entry.isAffiliate && entry.affiliateCode)
+    .filter((entry) => (entry.isAffiliate && entry.affiliateCode) || entry.affiliateApplication?.status === "revoked")
     .map((entry) => ({
       userId: entry.id,
       email: entry.email,
@@ -2852,8 +2864,31 @@ app.get("/api/admin/affiliate/approved", auth, masterOnly, async (_request, resp
     .sort((a, b) => a.channelName.localeCompare(b.channelName));
   response.json(await Promise.all(affiliates.map(async (affiliate) => ({
     ...affiliate,
-    earnings: await affiliateCommissionSummary(affiliate.userId),
+    earnings: await affiliateCommissionSummary(affiliate.userId, true),
   }))));
+});
+
+app.post("/api/admin/affiliate/commission", auth, masterOnly, async (request, response) => {
+  if (!postgres) return response.status(503).json({ error: "Manual payout records require PostgreSQL." });
+  const { action, sessionId, amount, reference } = request.body || {};
+  const paymentReference = typeof reference === "string" ? reference.trim() : "";
+  if (typeof sessionId !== "string" || !/^cs_[A-Za-z0-9_]{1,200}$/.test(sessionId) ||
+      !Number.isSafeInteger(amount) || amount <= 0 || amount > 288 ||
+      !["approve", "paid"].includes(action) ||
+      (action === "paid" && (!paymentReference || paymentReference.length > 120)))
+    return response.status(400).json({ error: "Invalid commission decision or payment reference." });
+  const result = action === "approve"
+    ? await postgres.query(`UPDATE affiliate_commissions
+        SET approved_amount = $2, approved_by = $3, approved_at = NOW()
+        WHERE session_id = $1 AND commission_amount = $2 AND paid_amount = 0
+          AND approved_amount IS DISTINCT FROM $2`, [sessionId, amount, request.user.id])
+    : await postgres.query(`UPDATE affiliate_commissions
+        SET paid_amount = $2, paid_by = $3, paid_at = NOW(), payment_reference = $4
+        WHERE session_id = $1 AND commission_amount = $2
+          AND approved_amount = $2 AND paid_amount = 0`, [sessionId, amount, request.user.id, paymentReference]);
+  if (!result.rowCount)
+    return response.status(409).json({ error: "This commission changed or was already recorded. Refresh and review it again." });
+  response.json({ ok: true });
 });
 
 app.post("/api/admin/affiliate/remove", auth, masterOnly, async (request, response) => {
