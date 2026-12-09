@@ -1,5 +1,36 @@
 const $ = (s) => document.querySelector(s),
   $$ = (s) => document.querySelectorAll(s);
+const COOKIE_CHOICE_KEY = "d50_cookie_choice_v1";
+const optionalKeys = ["d50_hidden_default_rows","d50_sidebar_collapsed","d50_queue_compact","d50_home_hero_dismissed"];
+let cookieChoice = null;
+try {
+  const saved = JSON.parse(localStorage.getItem(COOKIE_CHOICE_KEY) || "null");
+  if (saved && typeof saved.preferences === "boolean" && typeof saved.analytics === "boolean" && Date.now()-saved.at < 180*86400000) cookieChoice=saved;
+} catch {}
+function prefGet(key) { try { return cookieChoice?.preferences ? localStorage.getItem(key) : null; } catch { return null; } }
+function prefSet(key,value) { try { if (cookieChoice?.preferences) localStorage.setItem(key,value); } catch {} }
+if (!cookieChoice?.preferences) for (const key of optionalKeys) { try { localStorage.removeItem(key); } catch {} }
+function showCookieSettings() {
+  $("#cookiePreferences").checked = !!cookieChoice?.preferences;
+  $("#cookieAnalytics").checked = !!cookieChoice?.analytics;
+  $("#cookieBanner").hidden = false;
+}
+function saveCookieSettings(preferences,analytics) {
+  cookieChoice={preferences,analytics,at:Date.now()};
+  try {
+    localStorage.setItem(COOKIE_CHOICE_KEY,JSON.stringify(cookieChoice));
+    if (!preferences) for (const key of optionalKeys) localStorage.removeItem(key);
+  } catch {}
+  if (!analytics) listenMeasurement=null;
+  $("#cookieBanner").hidden=true;
+}
+$("#cookieReject").onclick=()=>saveCookieSettings(false,false);
+$("#cookieAccept").onclick=()=>saveCookieSettings(true,true);
+$("#cookieSave").onclick=()=>saveCookieSettings($("#cookiePreferences").checked,$("#cookieAnalytics").checked);
+$("#cookieSettingsLink").onclick=showCookieSettings;
+$("#cookieSettingsSidebar").onclick=showCookieSettings;
+if (!cookieChoice) showCookieSettings();
+
 let songs = [],
   savedSongs = [],
   creatorTracks = [],
@@ -33,7 +64,7 @@ let songsHaveMore = false;
 let songsPageLoading = false;
 try {
   const savedRows = JSON.parse(
-    localStorage.getItem("d50_hidden_default_rows") || "[]",
+    prefGet("d50_hidden_default_rows") || "[]",
   );
   hiddenDefaultRows = new Set(Array.isArray(savedRows) ? savedRows : []);
 } catch {
@@ -57,12 +88,13 @@ function cleanText(value, maximumLength) {
 }
 function apiFetch(url, options = {}) {
   const headers = new Headers(options.headers || {});
+  if (cookieChoice?.analytics) headers.set("X-D50-Analytics","yes");
   if (sessionToken) headers.set("Authorization", `Bearer ${sessionToken}`);
   return fetch(url, { credentials: "same-origin", ...options, headers });
 }
 const sidebar = $("aside");
 const sidebarCollapsed =
-  localStorage.getItem("d50_sidebar_collapsed") === "true";
+  prefGet("d50_sidebar_collapsed") === "true";
 function setSidebar(collapsed) {
   sidebar.classList.toggle("collapsed", collapsed);
   document.body.classList.toggle("sidebar-collapsed", collapsed);
@@ -72,12 +104,12 @@ function setSidebar(collapsed) {
     collapsed ? "Expand sidebar" : "Collapse sidebar",
   );
   $("#sidebarToggle").title = collapsed ? "Expand sidebar" : "Collapse sidebar";
-  localStorage.setItem("d50_sidebar_collapsed", String(collapsed));
+  prefSet("d50_sidebar_collapsed", String(collapsed));
 }
 setSidebar(sidebarCollapsed);
 $("#sidebarToggle").onclick = () =>
   setSidebar(!sidebar.classList.contains("collapsed"));
-let queueCompact = localStorage.getItem("d50_queue_compact") === "true";
+let queueCompact = prefGet("d50_queue_compact") === "true";
 function setQueueCompact(compact) {
   queueCompact = Boolean(compact);
   $("#nextUpPanel").classList.toggle("compact", queueCompact);
@@ -91,7 +123,7 @@ function setQueueCompact(compact) {
   button.title = queueCompact
     ? "Show queue names"
     : "Show artwork-only queue";
-  localStorage.setItem("d50_queue_compact", String(queueCompact));
+  prefSet("d50_queue_compact", String(queueCompact));
 }
 setQueueCompact(queueCompact);
 $("#queueLayoutToggle").onclick = () => setQueueCompact(!queueCompact);
@@ -647,7 +679,7 @@ let listenMeasurement = null;
 let playbackRequest = 0;
 function measureCreatorListen() {
   const state = listenMeasurement;
-  if (!state || state.songId !== currentId || state.listenerId !== user?.id || !state.ticket || state.sending || state.done) return;
+  if (!cookieChoice?.analytics || !state || state.songId !== currentId || state.listenerId !== user?.id || !state.ticket || state.sending || state.done) return;
   const now = performance.now(), position = audio.currentTime;
   if (!audio.paused && !audio.seeking && state.lastAt !== null) {
     const seconds = position - state.lastPosition;
@@ -1584,7 +1616,7 @@ async function assignSongCategory(song, categoryId, select) {
   render();
 }
 function saveHiddenDefaultRows() {
-  localStorage.setItem(
+  prefSet(
     "d50_hidden_default_rows",
     JSON.stringify([...hiddenDefaultRows]),
   );
@@ -2857,12 +2889,12 @@ const HOME_HERO_DISMISSED_KEY = "d50_home_hero_dismissed";
 const homeHero = $("#homeHero");
 
 function dismissHomeHero() {
-  localStorage.setItem(HOME_HERO_DISMISSED_KEY, "true");
+  prefSet(HOME_HERO_DISMISSED_KEY, "true");
   homeHero.classList.add("hero-dismissed");
   homeHero.setAttribute("aria-hidden", "true");
 }
 
-if (localStorage.getItem(HOME_HERO_DISMISSED_KEY) === "true")
+if (prefGet(HOME_HERO_DISMISSED_KEY) === "true")
   dismissHomeHero();
 
 $("#start").onclick = () => {
@@ -3293,8 +3325,19 @@ $("#adminPinForm").onsubmit = async (event) => {
   updateProfile();
   await load();
 };
+async function recordReportDecision(report,outcome,reason) {
+  const response=await apiFetch("/api/reports/"+encodeURIComponent(report.id)+"/decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({outcome,reason})});
+  if (!response.ok) throw new Error((await response.json()).error || "Could not record decision.");
+}
+async function dismissReport(report) {
+  const reason=prompt("Explain why this notice is dismissed. This will be saved for review.");
+  if (!reason?.trim()) return;
+  try { await recordReportDecision(report,"dismissed",reason); await loadAdminHub(); }
+  catch(error) { alert(error.message); }
+}
 async function deleteReportedSong(report, button) {
-  if (!confirm(`Delete “${report.itemName || "this song"}” permanently?`)) return;
+  const decision = prompt(`Explain why “${report.itemName || "this song"}” must be removed permanently.`);
+  if (!decision?.trim()) return;
   button.disabled = true;
   try {
     const response = await apiFetch(
@@ -3302,14 +3345,13 @@ async function deleteReportedSong(report, button) {
       {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: report.reason || "Removed after content report review." }),
+        body: JSON.stringify({ reason: decision }),
       },
     );
     if (!response.ok && response.status !== 404) return handleLocked(response);
-    const removedReport = await apiFetch(`/api/reports/${report.id}`, { method: "DELETE" });
-    if (!removedReport.ok) return handleLocked(removedReport);
+    await recordReportDecision(report,"removed",decision);
     await Promise.all([loadAdminHub(), load()]);
-  } finally {
+  } catch(error) { alert(error.message); } finally {
     button.disabled = false;
   }
 }
@@ -3320,6 +3362,14 @@ function renderAdminReports(reports) {
   activePanel.innerHTML = "";
   savedPanel.innerHTML = "";
   freePanel.innerHTML = "";
+  const decisions=$("#reportDecisionsPanel");
+  decisions.replaceChildren();
+  for (const report of reports.filter(item=>item.decision)) {
+    const row=document.createElement("p");
+    row.textContent=`${report.itemName} · ${report.decision.outcome} · ${report.decision.reason} · ${new Date(report.decision.at).toLocaleString()}`;
+    decisions.append(row);
+  }
+  reports=reports.filter(item=>!item.decision);
   const freeReports = reports.filter(
     (report) => report.queueType === "free_user_active",
   );
@@ -3361,13 +3411,7 @@ function renderAdminReports(reports) {
       dismiss.type = "button";
       dismiss.className = "dismiss-report";
       dismiss.textContent = "Dismiss Report";
-      dismiss.onclick = async () => {
-        const response = await apiFetch(`/api/reports/${report.id}`, {
-          method: "DELETE",
-        });
-        if (!response.ok) return handleLocked(response);
-        await loadAdminHub();
-      };
+      dismiss.onclick = () => dismissReport(report);
       actions.append(deleteSong, dismiss);
       row.append(title, reason, sender, actions);
       freePanel.append(row);
@@ -3442,14 +3486,7 @@ function renderAdminReports(reports) {
       dismiss.type = "button";
       dismiss.className = "dismiss-report";
       dismiss.textContent = "🗑 Dismiss";
-      dismiss.onclick = async () => {
-        if (!confirm("Permanently dismiss this report?")) return;
-        const response = await apiFetch(`/api/reports/${report.id}`, {
-          method: "DELETE",
-        });
-        if (!response.ok) return handleLocked(response);
-        await loadAdminHub();
-      };
+      dismiss.onclick = () => dismissReport(report);
       actions.append(remember, dismiss);
       item.append(heading, message, accountLinks, meta, actions);
       panel.append(item);
@@ -3996,6 +4033,75 @@ async function renderCreatorPoolAdmin() {
     }
   } catch(error) { history.textContent=error.message || "Could not load awards."; }
 }
+async function renderPrivacyRequests() {
+  const panel=$("#privacyRequestsPanel");
+  if (!panel) return;
+  panel.replaceChildren();
+  try {
+    const response=await apiFetch("/api/admin/privacy/requests",{cache:"no-store"});
+    const data=await response.json();
+    if (!response.ok) throw new Error(data.error || "Requests unavailable.");
+    if (user?.adminMode !== "master") return;
+    for (const item of data) {
+      const row=document.createElement("div"); row.className="admin-hub-item";
+      const label=document.createElement("p"); label.textContent=`${item.email} · ${item.status} · ${new Date(item.createdAt).toLocaleString()} ${item.decision || ""}`; row.append(label);
+      if (item.status==="pending") for (const status of ["completed","declined"]) {
+        const button=document.createElement("button"); button.type="button"; button.textContent=status==="completed"?"Record completed deletion":"Record refusal";
+        button.onclick=async()=>{
+          const decision=prompt(status==="completed"?"Only mark completed after actually handling deletion, storage, backups and lawful retention. Record what was done:":"Explain why the request cannot be granted:");
+          if (!decision?.trim()) return;
+          button.disabled=true;
+          try {
+            const result=await apiFetch("/api/admin/privacy/requests/"+encodeURIComponent(item.id),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,decision})});
+            if (!result.ok) throw new Error((await result.json()).error || "Could not save.");
+            await renderPrivacyRequests();
+          } catch(error){alert(error.message);button.disabled=false;}
+        };
+        row.append(button);
+      }
+      panel.append(row);
+    }
+    if (!data.length) panel.textContent="No deletion requests.";
+  } catch(error){panel.textContent=error.message;}
+}
+$("#privacyControls").onclick=async()=>{
+  if (!user) return;
+  $("#privacyPanel").hidden=false;
+  $("#privacyStatus").textContent="";
+  const response=await apiFetch("/api/privacy/requests",{cache:"no-store"});
+  if (!user) return;
+  if (response.ok) {
+    const data=await response.json();
+    $("#privacyStatus").textContent=data.map(item=>`${new Date(item.createdAt).toLocaleDateString()} · ${item.status} ${item.decision || ""}`).join(" / ");
+  }
+  const notices=$("#privacyNoticeStatus");
+  notices.replaceChildren();
+  try {
+    const res=await apiFetch("/api/privacy/my-notices",{cache:"no-store"});
+    if (!res.ok || !user) return;
+    for (const item of await res.json()) {
+      const line=document.createElement("p");
+      line.textContent=`${item.itemName || "Reported content"} · ${item.decision ? item.decision.outcome + ": " + item.decision.reason : "Awaiting review"}`;
+      notices.append(line);
+    }
+  } catch {}
+};
+$("#privacyExport").onclick=async()=>{
+  try{
+    const response=await apiFetch("/api/privacy/export",{cache:"no-store"});
+    if (!response.ok) throw new Error("Could not download data.");
+    const url=URL.createObjectURL(await response.blob()), link=document.createElement("a");link.href=url;link.download="d50-account-data.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(error){$("#privacyStatus").textContent=error.message;}
+};
+$("#privacyDelete").onclick=async()=>{
+  if (prompt("Request manual account deletion? Type DELETE MY ACCOUNT to confirm.")!=="DELETE MY ACCOUNT") return;
+  try{
+    const response=await apiFetch("/api/privacy/delete-request",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmation:"DELETE MY ACCOUNT"})});
+    const data=await response.json();
+    $("#privacyStatus").textContent=response.ok?"Request submitted. Your account is not deleted yet.":data.error || "Request failed.";
+  }catch(error){$("#privacyStatus").textContent=error.message;}
+};
+$("#privacyClose").onclick=()=>{$("#privacyPanel").hidden=true;};
 async function loadAdminHub() {
   if (user?.adminMode !== "master") return;
   $("#adminHubMessage").textContent = "Loading…";
@@ -4040,6 +4146,7 @@ async function loadAdminHub() {
   renderApprovedAffiliates(Array.isArray(approvedAffiliates) ? approvedAffiliates : []);
   renderAdminEarnings(earnings, earningsResponse.ok ? "" : earnings.error || "Earnings could not be loaded.");
   renderCreatorPoolAdmin();
+  renderPrivacyRequests();
   if (managerAccountFilter?.id) {
     const selectedBan = (bansData.bannedUsers || []).find(
       (account) => account.id === managerAccountFilter.id,
@@ -4517,10 +4624,11 @@ function updateProfile() {
   if (user.adminMode !== "master") managerAccountFilter = null;
   if (user.adminMode !== "master" && hiddenDefaultRows.size) {
     hiddenDefaultRows.clear();
-    localStorage.setItem("d50_hidden_default_rows", "[]");
+    prefSet("d50_hidden_default_rows", "[]");
   }
   $("#profileEmail").textContent = user.email;
   $("#myCreatorProfile").hidden = false;
+  $("#privacyControls").hidden = false;
   $("#accessBadge").textContent =
     user.adminMode === "master"
       ? "◆ Master Admin"
@@ -4613,10 +4721,14 @@ function updateGuestProfile() {
   const remaining = Math.max(0, 5 - guestListenCount);
   if (hiddenDefaultRows.size) {
     hiddenDefaultRows.clear();
-    localStorage.setItem("d50_hidden_default_rows", "[]");
+    prefSet("d50_hidden_default_rows", "[]");
   }
   $("#profileEmail").textContent = "Guest";
   $("#myCreatorProfile").hidden = true;
+  $("#privacyControls").hidden = true;
+  $("#privacyPanel").hidden = true;
+  $("#privacyStatus").textContent = "";
+  $("#privacyNoticeStatus").replaceChildren();
   creatorTracks = []; creatorId = null; creatorPlayback.clear(); creatorRequest++; listenMeasurement = null; playbackRequest++;
   $("#accessBadge").textContent = "Guest";
   $("#trialTimer").textContent = `${remaining} of 5 free listens left`;

@@ -47,6 +47,7 @@ const DATA_DIR = DATABASE_CONFIG.directory;
 const SONGS_FILE = path.join(DATA_DIR, "songs.json");
 const CATEGORIES_FILE = path.join(DATA_DIR, "categories.json");
 const USERS_FILE = path.join(DATA_DIR, "users.json");
+const PRIVACY_REQUESTS_FILE = path.join(DATA_DIR, "privacy-requests.json");
 const REPORTS_FILE = path.join(DATA_DIR, "reports.json");
 const CODES_FILE = path.join(DATA_DIR, "codes.json");
 const PREMIUM_CODES_FILE = path.join(DATA_DIR, "premium-codes.json");
@@ -374,6 +375,7 @@ const DATA_FILES = [
   CATEGORIES_FILE,
   USERS_FILE,
   REPORTS_FILE,
+  PRIVACY_REQUESTS_FILE,
   CODES_FILE,
   PREMIUM_CODES_FILE,
   AFFILIATE_COMMISSIONS_FILE,
@@ -2136,6 +2138,51 @@ app.post("/api/auth/logout", auth, async (request, response) => {
   );
   response.status(204).end();
 });
+app.get("/api/privacy/export", auth, async (request,response) => {
+  const account = request.user;
+  const id = account.id;
+  const profile = publicUser(account);
+  delete profile.warnings; // moderation notices can contain third-party information
+  const owned = item => (item.ownerId || item.uploadedBy) === id;
+  const tracks = readSongs().filter(owned).map(song => publicSong(song, account));
+  const categories = readCategories().filter(owned).map(category => publicCategory(category, account));
+  const likes = readSongs().filter(song => (song.likedBy || []).includes(id)).map(song => ({id:song.id,title:song.title}));
+  const categoryLikes = readCategories().filter(category => (category.likedBy || []).includes(id)).map(category => ({id:category.id,name:category.name}));
+  const notices = readReports().filter(report => report.reporterId === id).map(({id,itemId,itemName,reason,electronicSignature,noticeEmail,userDeclaration,createdAt,decision})=>({id,itemId,itemName,reason,electronicSignature,noticeEmail,userDeclaration,createdAt,decision:decision?{outcome:decision.outcome,reason:decision.reason,at:decision.at}:null}));
+  const requests = readJson(PRIVACY_REQUESTS_FILE).filter(item => item.userId === id);
+  let listening = [], earnings = [], affiliate = [];
+  if (postgres) {
+    listening = (await postgres.query("SELECT song_id, listened_at FROM creator_listens WHERE listener_id=$1 ORDER BY listened_at DESC",[id])).rows;
+    earnings = (await postgres.query("SELECT month,streams,amount_ore,approved_at,paid_at FROM creator_pool_awards WHERE creator_id=$1",[id])).rows;
+    affiliate = (await postgres.query("SELECT affiliate_code,gross_amount,refunded_amount,commission_amount,paid_amount,created_at FROM affiliate_commissions WHERE affiliate_user_id=$1",[id])).rows;
+  }
+  response.setHeader("Cache-Control","private, no-store");
+  response.attachment("d50-account-data.json").json({generatedAt:new Date().toISOString(),profile,tracks,categories,likes,categoryLikes,notices,privacyRequests:requests.map(({id,status,createdAt,decision,decidedAt})=>({id,status,createdAt,decision,decidedAt})),listening,earnings,affiliate});
+});
+app.get("/api/privacy/requests", auth, (request,response) => {
+  response.setHeader("Cache-Control","no-store");
+  response.json(readJson(PRIVACY_REQUESTS_FILE).filter(item => item.userId === request.user.id).map(({id,status,createdAt,decision,decidedAt})=>({id,status,createdAt,decision,decidedAt})));
+});
+app.post("/api/privacy/delete-request", auth, async (request,response) => {
+  if (request.body.confirmation !== "DELETE MY ACCOUNT") return response.status(400).json({error:"Confirmation required."});
+  const items = readJson(PRIVACY_REQUESTS_FILE);
+  if (items.some(item => item.userId === request.user.id && item.status === "pending")) return response.status(409).json({error:"A deletion request is already pending."});
+  const item = {id:crypto.randomUUID(),userId:request.user.id,email:request.user.email,status:"pending",createdAt:Date.now()};
+  items.push(item);
+  await writeJson(PRIVACY_REQUESTS_FILE,items);
+  response.status(201).json({id:item.id,status:item.status});
+});
+app.get("/api/admin/privacy/requests", auth, masterOnly, (_request,response) => {
+  response.setHeader("Cache-Control","no-store");
+  response.json(readJson(PRIVACY_REQUESTS_FILE));
+});
+app.post("/api/admin/privacy/requests/:id", auth, masterOnly, async (request,response) => {
+  const items=readJson(PRIVACY_REQUESTS_FILE), item=items.find(item=>item.id===request.params.id);
+  const decision=sanitizeText(request.body.decision,1000);
+  if (!item || item.status!=="pending" || !decision || !["completed","declined"].includes(request.body.status)) return response.status(400).json({error:"Pending request, outcome and reason required."});
+  item.status=request.body.status; item.decision=decision; item.decidedAt=Date.now(); item.decidedBy=request.user.id;
+  await writeJson(PRIVACY_REQUESTS_FILE,items); response.json({ok:true});
+});
 app.get("/api/auth/me", auth, (request, response) =>
   response.json(publicUser(request.user)),
 );
@@ -3086,7 +3133,7 @@ const MASTER_ADMIN_UI_FRAGMENT = `
   <div class="modal-card admin-hub-card">
     <button class="modal-close" type="button" aria-label="Close">×</button>
     <p class="eye">MASTER ADMIN CONTROL</p>
-    <h1>Reports &amp; Bans</h1>
+    <h1>Reports &amp; Bans</h1><section class="admin-queue-section"><h2>Moderation decisions</h2><div id="reportDecisionsPanel" class="admin-hub-panel"></div></section>
     <section class="admin-queue-section free-user-report-section">
       <h2>Active Report Queue (Free User Reports)</h2>
       <div id="freeUserReportsPanel" class="admin-hub-panel free-user-reports-panel"></div>
@@ -3130,6 +3177,7 @@ const MASTER_ADMIN_UI_FRAGMENT = `
       <div id="adminEarningsPanel" class="admin-hub-panel" aria-live="polite"></div>
       <h2>Creator music revenue pool</h2>
       <div id="creatorPoolPanel" class="admin-hub-panel"></div>
+      <h2>Account deletion requests</h2><div id="privacyRequestsPanel" class="admin-hub-panel"></div>
     </section>
     <section class="admin-code-generator">
       <p class="eye">SECURE ROLE MANAGEMENT</p>
@@ -3429,6 +3477,13 @@ app.post("/api/reports/submit", optionalAuth, async (request, response) => {
   await writeReports(reports);
   response.status(201).json(report);
 });
+app.get("/api/privacy/my-notices", auth, (request,response) => {
+  response.setHeader("Cache-Control","private, no-store");
+  response.json(readReports().filter(report=>report.reporterId===request.user.id).map(report=>({
+    id:report.id,itemName:report.itemName,createdAt:report.createdAt,
+    decision:report.decision?{outcome:report.decision.outcome,reason:report.decision.reason,at:report.decision.at}:null
+  })));
+});
 app.get("/api/reports", auth, masterOnly, (request, response) => {
   const users = readUsers();
   const emailById = new Map(users.map((item) => [item.id, item.email]));
@@ -3506,15 +3561,15 @@ app.patch(
     response.json(report);
   },
 );
-app.delete("/api/reports/:id", auth, masterOnly, async (request, response) => {
-  const reports = readReports();
-  const index = reports.findIndex((item) => item.id === request.params.id);
-  if (index === -1)
-    return response.status(404).json({ error: "Report not found." });
-  reports.splice(index, 1);
-  await writeReports(reports);
-  response.json({ deleted: true, id: request.params.id });
+app.post("/api/reports/:id/decision", auth, masterOnly, async (request,response) => {
+  const reports=readReports(), report=reports.find(item=>item.id===request.params.id);
+  const reason=sanitizeText(request.body.reason,1000), outcome=request.body.outcome;
+  if (!report || report.decision || !reason || !["removed","dismissed"].includes(outcome)) return response.status(400).json({error:"An unresolved report and decision reason are required."});
+  if (outcome==="removed" && readSongs().some(song=>song.id===(report.songId || report.itemId))) return response.status(409).json({error:"Remove the reported track first."});
+  report.decision={outcome,reason,at:Date.now(),by:request.user.id};
+  await writeReports(reports); response.json({ok:true});
 });
+app.delete("/api/reports/:id", auth, masterOnly, (_request,response) => response.status(409).json({error:"Record a moderation decision instead of deleting the report."}));
 app.get("/api/admin/reports-bans", auth, masterOnly, (request, response) => {
   const users = readUsers();
   const bannedUsers = users
@@ -3832,7 +3887,7 @@ function issueCreatorListenTicket(song, account) {
 app.post("/api/creator/listen-complete", auth, async (request, response) => {
   const id = request.body.ticket;
   const ticket = creatorListenTickets.get(id);
-  if (!postgres || !ticket || ticket.listenerId !== request.user.id || request.user.banned)
+  if (request.get("X-D50-Analytics") !== "yes" || !postgres || !ticket || ticket.listenerId !== request.user.id || request.user.banned)
     return response.status(404).json({ error: "Playback ticket unavailable." });
   const elapsed = Date.now() - ticket.startedAt;
   if (elapsed < LISTEN_MIN_MS || elapsed > LISTEN_TICKET_AGE_MS) return response.status(400).json({ error: "Playback time not eligible." });
@@ -3893,7 +3948,7 @@ app.post("/api/listens/:id", auth, async (request, response) => {
       .json({ code: "FREE_LIMIT", error: "Free listening limit reached." });
   if (!access.premium) user.listenCount = Number(user.listenCount || 0) + 1;
   await writeUsers(users);
-  response.json({ ...publicUser(user), creatorListenTicket: issueCreatorListenTicket(song, user) });
+  response.json({ ...publicUser(user), creatorListenTicket: request.get("X-D50-Analytics") === "yes" ? issueCreatorListenTicket(song, user) : null });
 });
 app.post(
   "/api/songs",

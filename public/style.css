@@ -5288,3 +5288,13 @@ button {
 .creator-analytics-table { overflow-x:auto; }
 .creator-analytics-table table { width:100%; border-collapse:collapse; text-align:left; }
 .creator-analytics-table th,.creator-analytics-table td { padding:10px; border-bottom:1px solid #514765; }
+
+.d50-cookie-banner { position:fixed; bottom:calc(100px + env(safe-area-inset-bottom)); right:16px; z-index:10000; width:min(440px,calc(100% - 32px)); max-height:calc(100dvh - 130px); overflow:auto; background:#171223; color:#f7f4ff; border:1px solid #675687; border-radius:16px; padding:18px; box-shadow:0 12px 40px #0008; }
+.d50-cookie-banner[hidden] { display:none!important; }
+.d50-cookie-banner label { display:block; margin:12px 0; }
+.d50-cookie-banner input[type=checkbox] { width:auto; margin-right:8px; }
+.d50-cookie-banner button { background:#30243f; color:#fff; border:1px solid #a18dc4; border-radius:8px; padding:9px 12px; margin:4px 0; }
+.cookie-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.cookie-actions button { flex:1 1 130px; }
+.d50-cookie-banner a,.home-legal-footer button { color:#b6d8ff; }
+.home-legal-footer button { background:transparent; border:0; text-decoration:underline; }

@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261209-earnings-37" />
+    <link rel="stylesheet" href="style.css?v=20261209-privacy-38" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -146,6 +146,8 @@
           Manage Group Subscription
         </button>
         <button id="myCreatorProfile" class="cancel-subscription-link" type="button" hidden>My artist profile</button>
+        <button id="privacyControls" class="cancel-subscription-link" type="button" hidden>Privacy &amp; account data</button>
+        <button id="cookieSettingsSidebar" class="cancel-subscription-link" type="button">Cookie settings</button>
         <button id="accountAction" class="logout" hidden>Log out</button>
       </div>
     </aside>
@@ -221,6 +223,8 @@
         <nav class="home-legal-footer" aria-label="Legal information">
           <a href="/legal/terms.html">Terms</a>
           <a href="/legal/privacy.html">Privacy</a>
+          <a href="/legal/cookies.html">Cookies</a>
+          <button id="cookieSettingsLink" type="button">Cookie settings</button>
           <a href="/legal/affiliate.html">Affiliate rules</a>
           <a href="/legal/contact.html">DSA Contact &amp; Legal Notices</a>
         </nav>
@@ -738,7 +742,24 @@
         <p id="createCategoryMessage" class="form-message"></p>
       </div>
     </div>
+    <section id="cookieBanner" class="d50-cookie-banner" aria-label="Cookie settings" hidden>
+      <h2>Your privacy on D50</h2>
+      <p>Essential storage keeps login and free listening access working. Optional settings remember your layout and help creators measure listening. No advertising cookies are included in this app.</p>
+      <label><input id="cookiePreferences" type="checkbox" /> Remember layout preferences</label>
+      <label><input id="cookieAnalytics" type="checkbox" /> Allow creator listening analytics</label>
+      <div class="cookie-actions"><button id="cookieReject" type="button">Reject optional</button><button id="cookieAccept" type="button">Accept all</button><button id="cookieSave" type="button">Save choices</button></div>
+      <a href="/legal/cookies.html">Cookie Policy</a>
+    </section>
+    <section id="privacyPanel" class="d50-cookie-banner" aria-label="Privacy and account data" hidden>
+      <button id="privacyClose" type="button">Close</button>
+      <h2>Privacy &amp; account data</h2>
+      <p>Download available account data or submit a request for manual account deletion. Requests are reviewed by D50; submitting one does not delete your account immediately.</p>
+      <button id="privacyExport" type="button">Download my data (JSON)</button>
+      <button id="privacyDelete" type="button">Request account deletion</button>
+      <p id="privacyStatus" role="status"></p><h3>My content notices</h3><div id="privacyNoticeStatus"></div><p>For questions or challenges to decisions, contact D50 legal notices below.</p>
+      <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
+    </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261209-earnings-37"></script>
+    <script src="script.js?v=20261209-privacy-38"></script>
   </body>
 </html>
