@@ -1,4 +1,4 @@
-const CACHE_NAME = "d50-app-shell-v38";
+const CACHE_NAME = "d50-app-shell-v39";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -58,23 +58,22 @@ self.addEventListener("fetch", (event) => {
   )
     return;
 
-  event.respondWith(
-    caches.match(request, { ignoreSearch: true }).then((cached) => {
-      const network = fetch(request)
-        .then((response) => {
-          if (response.ok && response.type === "basic") {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => cached || caches.match("/index.html"));
-
-      if (cached) {
-        event.waitUntil(network.catch(() => undefined));
-        return cached;
+  const isNavigation = request.mode === "navigate";
+  const shellAsset = APP_SHELL.includes(url.pathname);
+  if (!isNavigation && !shellAsset) return;
+  event.respondWith((async()=>{
+    const cache = await caches.open(CACHE_NAME);
+    try {
+      const response = await fetch(request);
+      if(response.ok && response.type==="basic" && shellAsset && !isNavigation) {
+        await cache.put(request,response.clone()).catch(()=>{});
       }
-      return network;
-    }),
-  );
+      return response;
+    } catch {
+      const fallback = await cache.match(request) ||
+        (isNavigation ? await cache.match(url.pathname) || await cache.match("/index.html") :
+          await cache.match(url.pathname));
+      return fallback || Response.error();
+    }
+  })());
 });

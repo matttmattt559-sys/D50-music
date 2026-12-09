@@ -615,6 +615,9 @@ async function initializePostgresSchema() {
     "CREATE INDEX IF NOT EXISTS songs_status_created_idx ON songs (status, created_at DESC)",
   );
   await postgres.query(
+    "CREATE INDEX IF NOT EXISTS songs_status_cursor_idx ON songs (status, created_at DESC, id DESC)",
+  );
+  await postgres.query(
     "CREATE INDEX IF NOT EXISTS songs_owner_idx ON songs (owner_id)",
   );
 }
@@ -1094,14 +1097,13 @@ function publicSong(song, user = null, accounts = readUsers()) {
   );
   const { likedBy: _privateLikes, uploaderName: _oldName, ownerEmail: _oldEmail, originalName: _original, rightsConfirmedAt: _rights, ...safeSong } = song;
   const contentOwnerId = song.ownerId || song.uploadedBy;
-  const ownerEmail =
-    user && isMasterAdmin(user)
-      ? accounts.find((account) => account.id === contentOwnerId)?.email || null
-      : null;
+  const owner = accounts instanceof Map ? accounts.get(contentOwnerId) : accounts.find(account => account.id === contentOwnerId);
+  const profile = creatorProfile(owner);
+  const ownerEmail = user && isMasterAdmin(user) ? owner?.email || null : null;
   return {
     ...safeSong,
-    uploaderName: creatorProfile(accounts.find((account) => account.id === contentOwnerId))?.name || "D50 Artist",
-    artistVerified: creatorProfile(accounts.find(account=>account.id===contentOwnerId))?.verified === true,
+    uploaderName: profile?.name || "D50 Artist",
+    artistVerified: profile?.verified === true,
     aiGenerated: song.aiGenerated === true,
     aiTool: song.aiGenerated === true ? song.aiTool || "" : "",
     ...(ownerEmail ? { ownerEmail } : {}),
@@ -3687,7 +3689,9 @@ function followedArtists(account) {
 app.get("/api/discovery", optionalAuth, async (request,response) => {
   const {accounts,tracks} = discoveryCatalog();
   const following = new Set(followedArtists(request.user));
-  const liked = tracks.filter(song => (song.likedBy || []).includes(request.user?.id));
+  const query = sanitizeText(request.query.q,80).toLowerCase();
+  const lightweight = request.query.mode === "following" || request.query.mode === "artists" || Boolean(query);
+  const liked = lightweight ? [] : tracks.filter(song => (song.likedBy || []).includes(request.user?.id));
   const likedCreators = new Set(liked.map(song => song.ownerId || song.uploadedBy));
   const likedCategories = new Set(liked.flatMap(song => song.categoryIds || []));
   const counts = new Map();
@@ -3699,17 +3703,16 @@ app.get("/api/discovery", optionalAuth, async (request,response) => {
     counts.set(id,(counts.get(id)||0)+1);
   }
   const recent = new Map();
-  if (postgres) {
+  if (postgres && !lightweight) {
     const result = await postgres.query("SELECT song_id,COUNT(*)::int AS streams FROM creator_listens WHERE listened_at >= NOW() - INTERVAL '7 days' GROUP BY song_id");
     for (const row of result.rows) recent.set(row.song_id,row.streams);
   }
-  const serialize = song => ({...publicSong(song,request.user,accounts), chartStreams:recent.get(song.id)||0});
+  const accountsById = new Map(accounts.map(account=>[account.id,account]));
+  const serialize = song => ({...publicSong(song,request.user,accountsById), chartStreams:recent.get(song.id)||0});
   const rank = (a,b) => (recent.get(b.id)||0)-(recent.get(a.id)||0) ||
     new Set((b.likedBy||[]).filter(id=>id!==b.ownerId)).size-new Set((a.likedBy||[]).filter(id=>id!==a.ownerId)).size ||
     Number(b.createdAt||0)-Number(a.createdAt||0) || a.id.localeCompare(b.id);
   const score = song => (following.has(song.ownerId||song.uploadedBy)?4:0)+(likedCreators.has(song.ownerId||song.uploadedBy)?2:0)+(song.categoryIds||[]).some(id=>likedCategories.has(id));
-  const accountsById = new Map(accounts.map(account=>[account.id,account]));
-  const query = sanitizeText(request.query.q,80).toLowerCase();
   const page=Math.max(1,Math.min(10000,Number.parseInt(request.query.page,10)||1)), limit=24;
   const artists = accounts.filter(account=>!account.banned && (counts.has(account.id)||account.creatorProfile))
     .map(account=>({...creatorProfile(account),tracks:counts.get(account.id)||0,followers:followerCounts.get(account.id)||0,following:following.has(account.id)}))
@@ -3719,9 +3722,9 @@ app.get("/api/discovery", optionalAuth, async (request,response) => {
   response.json({
     artists:artists.slice((page-1)*limit,page*limit),hasMore:artists.length>page*limit,
     following:artists.filter(artist=>artist.following),
-    charts:[...tracks].sort(rank).slice(0,20).map(serialize),
-    newFromFollowing:tracks.filter(song=>following.has(song.ownerId||song.uploadedBy)).sort((a,b)=>b.createdAt-a.createdAt).slice(0,20).map(serialize),
-    recommended:[...tracks].filter(song=>!(song.likedBy||[]).includes(request.user?.id)).sort((a,b)=>score(b)-score(a)||rank(a,b)).slice(0,20).map(serialize),
+    charts:lightweight?[]:[...tracks].sort(rank).slice(0,20).map(serialize),
+    newFromFollowing:lightweight?[]:tracks.filter(song=>following.has(song.ownerId||song.uploadedBy)).sort((a,b)=>b.createdAt-a.createdAt).slice(0,20).map(serialize),
+    recommended:lightweight?[]:[...tracks].filter(song=>!(song.likedBy||[]).includes(request.user?.id)).sort((a,b)=>score(b)-score(a)||rank(a,b)).slice(0,20).map(serialize),
     searchTracks:query?tracks.map(song=>({song,artist:accountsById.get(song.ownerId||song.uploadedBy)})).filter(({song,artist})=>String(song.title||"").toLowerCase().includes(query)||creatorProfile(artist)?.name.toLowerCase().includes(query)).slice(0,50).map(({song})=>serialize(song)):[]
   });
 });
@@ -3915,50 +3918,54 @@ app.post("/api/songs/:id/ai-disclosure", auth, async (request, response) => {
 });
 
 app.get("/api/songs", optionalAuth, async (request, response) => {
-  const requestedPage = Number.parseInt(request.query.page, 10);
-  const requestedLimit = Number.parseInt(request.query.limit, 10);
-  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0
-    ? requestedPage
-    : 1;
-  const limit = Number.isSafeInteger(requestedLimit) && requestedLimit > 0
-    ? Math.min(requestedLimit, 100)
-    : 20;
-  const offset = (page - 1) * limit;
-
-  let pageSongs;
-  let total;
-  if (DATABASE_PROVIDER === "postgres") {
-    const [songsResult, countResult] = await Promise.all([
-      postgres.query(
-        `SELECT data AS song
-         FROM songs
-         WHERE status = 'approved'
-         ORDER BY created_at DESC
-         LIMIT $1 OFFSET $2`,
-        [limit, offset],
-      ),
-      postgres.query(
-        `SELECT COUNT(*)::integer AS total
-         FROM songs
-         WHERE status = 'approved'`,
-      ),
-    ]);
-    pageSongs = songsResult.rows.map((row) => row.song);
-    total = Number(countResult.rows[0]?.total || 0);
-  } else {
-    const approvedSongs = readSongs()
-      .filter((song) => !song.status || song.status === "approved")
-      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-    total = approvedSongs.length;
-    pageSongs = approvedSongs.slice(offset, offset + limit);
+  const page = Math.max(1, Math.min(1000000, Number.parseInt(request.query.page,10)||1));
+  const limit = Math.max(1, Math.min(100, Number.parseInt(request.query.limit,10)||20));
+  const cursorMode = request.query.cursor !== undefined;
+  let cursor;
+  if (cursorMode && request.query.cursor !== "start") {
+    try {
+      if (typeof request.query.cursor !== "string" || request.query.cursor.length > 1024) throw Error();
+      cursor = JSON.parse(Buffer.from(request.query.cursor,"base64url").toString());
+      if (!Array.isArray(cursor) || cursor.length !== 2 || typeof cursor[0] !== "string" ||
+          !/^\d{1,16}$/.test(cursor[0]) || !Number.isSafeInteger(Number(cursor[0])) ||
+          typeof cursor[1] !== "string" || !cursor[1] || cursor[1].length > 256) throw Error();
+    } catch { return response.status(400).json({error:"Invalid catalog cursor."}); }
   }
-
-  response.setHeader("X-Page", String(page));
-  response.setHeader("X-Limit", String(limit));
-  response.setHeader("X-Total-Count", String(total));
-  response.setHeader("X-Has-More", String(offset + pageSongs.length < total));
-  const accounts = readUsers();
-  response.json(pageSongs.map((song) => publicSong(song, request.user, accounts)));
+  const offset = (page-1)*limit;
+  let records, total;
+  if (DATABASE_PROVIDER === "postgres") {
+    const base = "SELECT data AS song, created_at::text AS sort_date, id AS sort_id FROM songs WHERE status = 'approved'";
+    const order = " ORDER BY created_at DESC, id DESC";
+    if (cursorMode) {
+      const result = cursor
+        ? await postgres.query(base+" AND (created_at,id) < ($2::bigint,$3::text)"+order+" LIMIT $1",[limit+1,...cursor])
+        : await postgres.query(base+order+" LIMIT $1",[limit+1]);
+      records=result.rows;
+    } else {
+      const [result,count]=await Promise.all([
+        postgres.query(base+order+" LIMIT $1 OFFSET $2",[limit,offset]),
+        postgres.query("SELECT COUNT(*)::integer AS total FROM songs WHERE status = 'approved'")
+      ]);
+      records=result.rows; total=Number(count.rows[0]?.total||0);
+    }
+  } else {
+    const approved=readSongs().filter(song=>!song.status||song.status==="approved")
+      .map(song=>({song,sort_date:String(Number(song.createdAt||0)),sort_id:String(song.id)}))
+      .sort((a,b)=>Number(b.sort_date)-Number(a.sort_date)||(a.sort_id<b.sort_id?1:a.sort_id>b.sort_id?-1:0));
+    if(cursorMode) records=(cursor?approved.filter(row=>Number(row.sort_date)<Number(cursor[0])||
+      (row.sort_date===cursor[0]&&row.sort_id<cursor[1])):approved).slice(0,limit+1);
+    else {total=approved.length;records=approved.slice(offset,offset+limit);}
+  }
+  const hasMore=cursorMode?records.length>limit:offset+records.length<total;
+  const visible=records.slice(0,limit), last=visible.at(-1);
+  response.setHeader("Cache-Control","private, no-store");
+  response.setHeader("X-Page",String(page));
+  response.setHeader("X-Limit",String(limit));
+  if(!cursorMode) response.setHeader("X-Total-Count",String(total));
+  response.setHeader("X-Has-More",String(hasMore));
+  if(hasMore&&last) response.setHeader("X-Next-Cursor",Buffer.from(JSON.stringify([last.sort_date,last.sort_id])).toString("base64url"));
+  const accounts=new Map(readUsers().map(account=>[account.id,account]));
+  response.json(visible.map(row=>publicSong(row.song,request.user,accounts)));
 });
 
 function playlistItems(account) {

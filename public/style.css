@@ -5346,3 +5346,7 @@ button {
 .expanded-transport #expandedPlay { width:66px;height:66px;border-radius:50%;background:#8156df;font-size:26px; }
 #expandedSeek { width:min(95%,480px); min-height:32px; }
 .expanded-player h2 { text-align:center;overflow-wrap:anywhere; }
+
+/* Cover images load only as they approach the visible shelf. */
+.dashboard-song-row .custom-cover-art { overflow:hidden; }
+.dashboard-song-row .custom-cover-art img { display:block; width:100%; height:100%; object-fit:cover; }
