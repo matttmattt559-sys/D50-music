@@ -1012,6 +1012,7 @@ function publicUser(user) {
     isAdminBanned: Boolean(user.isAdminBanned),
     isAffiliate: Boolean(user.isAffiliate),
     creatorProfile: creatorProfile(user),
+    followedCreatorIds: followedArtists(user),
     affiliateCode: user.affiliateCode || null,
     referralCount: Number(user.referralCount || 0),
     affiliateApplication: {
@@ -3648,6 +3649,71 @@ app.post(
   },
 );
 
+function discoveryCatalog() {
+  const accounts = readUsers();
+  const allowed = new Set(accounts.filter(account => !account.banned).map(account => account.id));
+  const tracks = readSongs().filter(song => (!song.status || song.status === "approved") && allowed.has(song.ownerId || song.uploadedBy));
+  return {accounts, tracks};
+}
+function followedArtists(account) {
+  return Array.isArray(account?.followedCreatorIds) ? account.followedCreatorIds : [];
+}
+app.get("/api/discovery", optionalAuth, async (request,response) => {
+  const {accounts,tracks} = discoveryCatalog();
+  const following = new Set(followedArtists(request.user));
+  const liked = tracks.filter(song => (song.likedBy || []).includes(request.user?.id));
+  const likedCreators = new Set(liked.map(song => song.ownerId || song.uploadedBy));
+  const likedCategories = new Set(liked.flatMap(song => song.categoryIds || []));
+  const counts = new Map();
+  const followerCounts = new Map();
+  for (const account of accounts) if (!account.banned)
+    for (const id of new Set(followedArtists(account))) followerCounts.set(id,(followerCounts.get(id)||0)+1);
+  for (const song of tracks) {
+    const id=song.ownerId || song.uploadedBy;
+    counts.set(id,(counts.get(id)||0)+1);
+  }
+  const recent = new Map();
+  if (postgres) {
+    const result = await postgres.query("SELECT song_id,COUNT(*)::int AS streams FROM creator_listens WHERE listened_at >= NOW() - INTERVAL '7 days' GROUP BY song_id");
+    for (const row of result.rows) recent.set(row.song_id,row.streams);
+  }
+  const serialize = song => ({...publicSong(song,request.user,accounts), chartStreams:recent.get(song.id)||0});
+  const rank = (a,b) => (recent.get(b.id)||0)-(recent.get(a.id)||0) ||
+    new Set((b.likedBy||[]).filter(id=>id!==b.ownerId)).size-new Set((a.likedBy||[]).filter(id=>id!==a.ownerId)).size ||
+    Number(b.createdAt||0)-Number(a.createdAt||0) || a.id.localeCompare(b.id);
+  const score = song => (following.has(song.ownerId||song.uploadedBy)?4:0)+(likedCreators.has(song.ownerId||song.uploadedBy)?2:0)+(song.categoryIds||[]).some(id=>likedCategories.has(id));
+  const accountsById = new Map(accounts.map(account=>[account.id,account]));
+  const query = sanitizeText(request.query.q,80).toLowerCase();
+  const page=Math.max(1,Math.min(10000,Number.parseInt(request.query.page,10)||1)), limit=24;
+  const artists = accounts.filter(account=>!account.banned && (counts.has(account.id)||account.creatorProfile))
+    .map(account=>({...creatorProfile(account),tracks:counts.get(account.id)||0,followers:followerCounts.get(account.id)||0,following:following.has(account.id)}))
+    .filter(artist=>!query || artist.name.toLowerCase().includes(query))
+    .sort((a,b)=>b.followers-a.followers || b.tracks-a.tracks || a.id.localeCompare(b.id));
+  response.setHeader("Cache-Control","private, no-store");
+  response.json({
+    artists:artists.slice((page-1)*limit,page*limit),hasMore:artists.length>page*limit,
+    following:artists.filter(artist=>artist.following),
+    charts:[...tracks].sort(rank).slice(0,20).map(serialize),
+    newFromFollowing:tracks.filter(song=>following.has(song.ownerId||song.uploadedBy)).sort((a,b)=>b.createdAt-a.createdAt).slice(0,20).map(serialize),
+    recommended:[...tracks].filter(song=>!(song.likedBy||[]).includes(request.user?.id)).sort((a,b)=>score(b)-score(a)||rank(a,b)).slice(0,20).map(serialize),
+    searchTracks:query?tracks.map(song=>({song,artist:accountsById.get(song.ownerId||song.uploadedBy)})).filter(({song,artist})=>String(song.title||"").toLowerCase().includes(query)||creatorProfile(artist)?.name.toLowerCase().includes(query)).slice(0,50).map(({song})=>serialize(song)):[]
+  });
+});
+app.post("/api/creators/:id/follow", auth, async (request,response) => {
+  const {accounts,tracks}=discoveryCatalog();
+  const target=accounts.find(account=>account.id===request.params.id && !account.banned);
+  if (request.user.banned || !target || target.id===request.user.id || (!target.creatorProfile && !tracks.some(song=>(song.ownerId||song.uploadedBy)===target.id)) || typeof request.body.follow !== "boolean")
+    return response.status(400).json({error:"Artist unavailable or invalid follow request."});
+  const account=accounts.find(item=>item.id===request.user.id);
+  if (!account) return response.status(401).json({error:"Account unavailable."});
+  const ids=new Set(followedArtists(account));
+  if (request.body.follow && ids.size>=1000 && !ids.has(target.id)) return response.status(409).json({error:"Following limit reached."});
+  if (request.body.follow) ids.add(target.id); else ids.delete(target.id);
+  account.followedCreatorIds=[...ids];
+  await writeUsers(accounts);
+  response.json({following:ids.has(target.id),followers:accounts.filter(item=>!item.banned&&followedArtists(item).includes(target.id)).length});
+});
+
 app.get("/api/creators/:id", optionalAuth, (request, response) => {
   const creator = readUsers().find((account) => account.id === request.params.id && !account.banned);
   if (!creator) return response.status(404).json({ error: "Creator not available." });
@@ -3658,7 +3724,7 @@ app.get("/api/creators/:id", optionalAuth, (request, response) => {
   if (!tracks.length && !creator.creatorProfile && request.user?.id !== creator.id)
     return response.status(404).json({ error: "Creator not available." });
   const accounts = readUsers();
-  response.json({ profile: creatorProfile(creator), songs: tracks.map((song) => publicSong(song, request.user, accounts)) });
+  response.json({ profile: creatorProfile(creator), following: followedArtists(request.user).includes(creator.id), followers: accounts.filter(account=>!account.banned&&followedArtists(account).includes(creator.id)).length, songs: tracks.map((song) => publicSong(song, request.user, accounts)) });
 });
 
 app.post("/api/creator/profile", auth, upload.single("cover"), async (request, response) => {

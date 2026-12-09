@@ -33,6 +33,7 @@ if (!cookieChoice) showCookieSettings();
 
 let songs = [],
   savedSongs = [],
+  discoveryTracks = new Map(),
   creatorTracks = [],
   creatorPlayback = new Map(),
   creatorId = null,
@@ -291,12 +292,14 @@ function view(id) {
   if (id === "upload" && !user) return showAuth(true);
   $$("main > section").forEach((x) => (x.hidden = x.id !== id));
   if (id === "upload") maybeShowUploadWarning();
+  if (id === "discover") loadDiscovery();
+  if (id === "library") loadFollowingLibrary();
 }
 $$("[data-v]").forEach((b) => (b.onclick = () => view(b.dataset.v)));
 const active = () => queueSongById(currentId);
 const queueSongById = (id) =>
   songs.find((song) => song.id === id) ||
-  managedUploads.find((song) => song.id === id) || creatorTracks.find((song) => song.id === id) || savedSongs.find((song) => song.id === id) || creatorPlayback.get(id);
+  managedUploads.find((song) => song.id === id) || creatorTracks.find((song) => song.id === id) || savedSongs.find((song) => song.id === id) || creatorPlayback.get(id) || discoveryTracks.get(id);
 function queueSongs() {
   return queue
     .map(queueSongById)
@@ -845,6 +848,8 @@ async function openCreator(id) {
   $("#creatorProfileForm").hidden = true;
   $("#creatorAnalytics").hidden = true;
   $("#creatorAvatar").hidden = true;
+  $("#creatorFollow").hidden = true;
+  $("#creatorFollowerCount").textContent = "";
   $("#creatorName").textContent = "Loading artist…";
   $("#creatorBio").textContent = "";
   $("#creatorTrackCount").textContent = "";
@@ -861,6 +866,27 @@ async function openCreator(id) {
     const profile = data.profile;
     $("#creatorName").textContent = profile.name;
     $("#creatorBio").textContent = profile.bio || "No bio yet.";
+    $("#creatorFollowerCount").textContent = `${data.followers || 0} followers`;
+    const follow = $("#creatorFollow");
+    follow.hidden = user?.id === id || !!user?.banned;
+    follow.textContent = data.following ? "Unfollow" : "Follow";
+    follow.onclick = async () => {
+      if (!user) return showAccountGate();
+      follow.disabled = true;
+      const followerId=user.id;
+      try {
+        const response = await apiFetch("/api/creators/" + encodeURIComponent(id) + "/follow", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({follow:!data.following})});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Unable to follow artist.");
+        if (creatorId !== id || user?.id !== followerId || request !== creatorRequest) return;
+        data.following=result.following;
+        user.followedCreatorIds=[...new Set([...(user.followedCreatorIds||[]).filter(value=>value!==id),...(result.following?[id]:[])])];
+        recommendationIds=[];
+        follow.textContent=result.following?"Unfollow":"Follow";
+        $("#creatorFollowerCount").textContent=`${result.followers} followers`;
+      } catch(error){$("#creatorMessage").textContent=error.message;}
+      finally{follow.disabled=false;}
+    };
     $("#creatorTrackCount").textContent = `${creatorTracks.length} published songs`;
     if (profile.imageUrl) { $("#creatorAvatar").src = profile.imageUrl; $("#creatorAvatar").hidden = false; }
     $("#copyCreatorLink").disabled = false;
@@ -2164,9 +2190,11 @@ async function deleteSong(song) {
     nextUpIds = [];
   }
   creatorPlayback.delete(song.id);
+  discoveryTracks.delete(song.id);
   creatorTracks = creatorTracks.filter(item => item.id !== song.id);
   await load();
   if (!$("#creator").hidden && creatorId) await openCreator(creatorId);
+  if (!$("#discover").hidden) await loadDiscovery();
 }
 const deleteManagedSong = deleteSong;
 function renderUploadedSongsManager() {
@@ -2507,7 +2535,72 @@ function renderMyCategoriesManager() {
   });
   updateActiveSong();
 }
+let discoveryRequest=0, discoveryPage=1, discoveryTimer;
+function renderDiscoveryArtists(container,artists,append=false) {
+  if (!append) container.replaceChildren();
+  for (const artist of artists) {
+    const button=document.createElement("button"); button.type="button"; button.className="discovery-artist-card";
+    if (artist.imageUrl) { const img=document.createElement("img");img.src=artist.imageUrl;img.alt="";button.append(img); }
+    else { const avatar=document.createElement("span");avatar.className="discovery-avatar";avatar.textContent="♪";button.append(avatar); }
+    const title=document.createElement("strong");title.textContent=artist.name;
+    const details=document.createElement("small");details.textContent=`${artist.tracks} tracks · ${artist.followers} followers${artist.following?" · Following":""}`;
+    button.append(title,details);button.onclick=()=>openCreator(artist.id);container.append(button);
+  }
+  if (!container.children.length) container.textContent="No artists found.";
+}
+function discoverySongRows(container,list,chart=false) {
+  const hydrated=list.map(song=>{
+    const existing=songs.find(item=>item.id===song.id)||savedSongs.find(item=>item.id===song.id)||discoveryTracks.get(song.id);
+    if (existing && !pendingLikeUpdates.has(likeUpdateKey("song",song.id))) Object.assign(existing,song);
+    const value=existing||song;discoveryTracks.set(song.id,value);return value;
+  });
+  rows(container,hydrated);
+  if (!hydrated.length) container.textContent="No tracks yet.";
+  if (chart) [...container.children].forEach((row,index)=>{
+    const heading=row.querySelector("b");if(heading){heading.prepend(document.createTextNode(`#${index+1} · `));const stats=document.createElement("small");stats.textContent=`${list[index].chartStreams||0} streams`;heading.after(stats);}
+  });
+}
+async function loadDiscovery(append=false) {
+  const request=++discoveryRequest;
+  const query=$("#discoveryQuery").value.trim(), owner=user?.id;
+  const page=append?discoveryPage+1:1;
+  $("#discoveryStatus").textContent="Loading…";$("#discoveryMore").disabled=true;
+  try {
+    const response=await apiFetch("/api/discovery?q="+encodeURIComponent(query)+"&page="+page,{cache:"no-store"});
+    const data=await response.json();
+    if(request!==discoveryRequest||user?.id!==owner||$("#discover").hidden)return;
+    if(!response.ok)throw new Error(data.error||"Discovery unavailable.");
+    discoveryPage=page;
+    renderDiscoveryArtists($("#discoveryArtists"),data.artists,append);
+    $("#discoveryMore").hidden=!data.hasMore;
+    $("#discoveryMatches").hidden=!query;$("#discoveryDefault").hidden=!!query;
+    if(query)discoverySongRows($("#discoverySearchTracks"),data.searchTracks);
+    else if(!append){
+      discoverySongRows($("#discoveryFollowingTracks"),data.newFromFollowing);
+      discoverySongRows($("#discoveryCharts"),data.charts,true);
+      discoverySongRows($("#discoveryRecommended"),data.recommended);
+    }
+    $("#discoveryStatus").textContent="";
+  } catch(error){if(request===discoveryRequest)$("#discoveryStatus").textContent=error.message;}
+  finally{if(request===discoveryRequest)$("#discoveryMore").disabled=false;}
+}
+$("#discoveryQuery").oninput=()=>{clearTimeout(discoveryTimer);discoveryRequest++;discoveryTimer=setTimeout(()=>loadDiscovery(),250);};
+$("#discoveryMore").onclick=()=>loadDiscovery(true);
+async function loadFollowingLibrary(){
+  const container=$("#libraryFollowing"), owner=user?.id;
+  container.replaceChildren();
+  if(!owner){container.textContent="Sign in to follow artists.";return;}
+  try{
+    const response=await apiFetch("/api/discovery",{cache:"no-store"});const data=await response.json();
+    if(user?.id!==owner)return;
+    if(!response.ok)throw new Error("Could not load followed artists.");
+    renderDiscoveryArtists(container,data.following);
+  }catch(error){if(user?.id===owner)container.textContent=error.message;}
+}
 function randomRecommendationIds() {
+  const followed = new Set(user?.followedCreatorIds || []);
+  const likedArtists = new Set(savedSongs.filter(song=>song.liked).map(song=>song.ownerId || song.uploadedBy));
+  const likedCategories = new Set(savedSongs.filter(song=>song.liked).flatMap(song=>song.categoryIds||[]));
   const shuffled = [...songs];
   for (let index = shuffled.length - 1; index > 0; index -= 1) {
     const randomIndex = Math.floor(Math.random() * (index + 1));
@@ -2516,6 +2609,8 @@ function randomRecommendationIds() {
       shuffled[index],
     ];
   }
+  const score = song => (followed.has(song.ownerId||song.uploadedBy)?4:0)+(likedArtists.has(song.ownerId||song.uploadedBy)?2:0)+Number((song.categoryIds||[]).some(id=>likedCategories.has(id)));
+  shuffled.sort((a,b)=>score(b)-score(a));
   return shuffled.slice(0, Math.min(5, shuffled.length)).map((song) => song.id);
 }
 function renderRecommendations(refresh = false) {
@@ -2750,13 +2845,8 @@ $("#createCategoryForm").onsubmit = async (event) => {
   }
 };
 $("#query").oninput = (e) => {
-  view("search");
-  rows(
-    $("#results"),
-    songs.filter((s) =>
-      s.title.toLowerCase().includes(e.target.value.toLowerCase()),
-    ),
-  );
+  $("#discoveryQuery").value = e.target.value;
+  view("discover");
 };
 $("#file").onchange = (e) =>
   ($("#title").value = e.target.files[0]?.name.replace(/\.[^.]+$/, "") || "");
@@ -4445,7 +4535,7 @@ function openReportForSong(songId) {
   $("#reportContentButton").textContent = "Report";
   const select = $("#reportSongSelect");
   select.replaceChildren(new Option("Select a song…", ""));
-  [...new Map([...songs, ...creatorTracks].map(song => [song.id, song])).values()]
+  [...new Map([...songs, ...creatorTracks, ...discoveryTracks.values()].map(song => [song.id, song])).values()]
     .sort((left, right) => String(left.title).localeCompare(String(right.title)))
     .forEach((song) =>
       select.append(new Option(song.title || "Untitled track", song.id)),
@@ -4729,7 +4819,7 @@ function updateGuestProfile() {
   $("#privacyPanel").hidden = true;
   $("#privacyStatus").textContent = "";
   $("#privacyNoticeStatus").replaceChildren();
-  creatorTracks = []; creatorId = null; creatorPlayback.clear(); creatorRequest++; listenMeasurement = null; playbackRequest++;
+  creatorTracks = []; creatorId = null; creatorPlayback.clear(); discoveryTracks.clear(); discoveryRequest++; $("#libraryFollowing").replaceChildren(); creatorRequest++; listenMeasurement = null; playbackRequest++;
   $("#accessBadge").textContent = "Guest";
   $("#trialTimer").textContent = `${remaining} of 5 free listens left`;
   $("#topAccess").textContent = `Guest · ${remaining}/5 * 10sec`;

@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261209-privacy-38" />
+    <link rel="stylesheet" href="style.css?v=20261209-discovery-39" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -79,7 +79,7 @@
         ><button data-v="search" title="Search">
           <span class="nav-icon">⌕</span
           ><span class="nav-label">Search</span></button
-        ><button data-v="library" title="Your library">
+        ><button data-v="discover" title="Discover"><span class="nav-icon">✦</span><span class="nav-label">Discover</span></button><button data-v="library" title="Your library">
           <span class="nav-icon">▥</span
           ><span class="nav-label">Your library</span></button
         ><button id="uploadNavButton" class="hidden md:flex" data-v="upload" title="Upload music">
@@ -214,6 +214,7 @@
             AI.</span
           ><button id="start">▶ Start listening</button>
         </div>
+        <button data-v="discover" class="primary-button" type="button">Discover artists &amp; charts →</button>
         <div id="categoryRankings" class="category-rankings"></div>
         <div id="homeSongRows" class="home-song-rows"></div>
         <div id="songLoadSentinel" class="song-load-sentinel" aria-live="polite">
@@ -260,11 +261,25 @@
           </div>
         </div>
       </section>
+      <section id="discover" hidden>
+        <p class="eye">EXPLORE D50</p><h1>Discover music</h1>
+        <label class="discovery-search">Find artists or tracks<input id="discoveryQuery" type="search" maxlength="80" placeholder="Search the whole catalog" /></label>
+        <p id="discoveryStatus" role="status"></p>
+        <div id="discoveryMatches" hidden><h2>Matching tracks</h2><div id="discoverySearchTracks"></div></div>
+        <h2>Discover artists</h2><div id="discoveryArtists" class="discovery-artist-grid"></div>
+        <button id="discoveryMore" type="button" hidden>More artists</button>
+        <div id="discoveryDefault">
+          <h2>New from artists you follow</h2><div id="discoveryFollowingTracks"></div>
+          <h2>Trending · last 7 days</h2><p>Ranked by qualified streams, then public likes.</p><div id="discoveryCharts"></div>
+          <h2>For you</h2><p>Based on artists you follow, liked music and popular tracks.</p><div id="discoveryRecommended"></div>
+        </div>
+      </section>
       <section id="library" hidden>
         <p class="eye">YOUR SPACE</p>
         <h1>Your library</h1>
         <p id="libraryCount" class="library-count">0 saved tracks</p>
         <div id="songs" class="library-songs-list"></div>
+        <h2>Artists you follow</h2><div id="libraryFollowing" class="discovery-artist-grid"></div>
         <div id="libraryCategories" class="library-category-rows"></div>
       </section>
       <section id="category" hidden>
@@ -277,7 +292,7 @@
         <div class="creator-profile-header">
           <img id="creatorAvatar" alt="" hidden />
           <div><p class="eye">D50 ARTIST</p><h1 id="creatorName">Artist</h1><p id="creatorBio"></p>
-          <p id="creatorTrackCount"></p><button id="copyCreatorLink" type="button">Copy artist link</button></div>
+          <p id="creatorTrackCount"></p><p id="creatorFollowerCount"></p><button id="creatorFollow" type="button" hidden>Follow</button> <button id="copyCreatorLink" type="button">Copy artist link</button></div>
         </div>
         <form id="creatorProfileForm" class="creator-profile-editor" hidden>
           <h2>Edit your public profile</h2>
@@ -760,6 +775,6 @@
       <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
     </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261209-privacy-38"></script>
+    <script src="script.js?v=20261209-discovery-39"></script>
   </body>
 </html>
