@@ -5307,3 +5307,9 @@ button {
 .discovery-avatar { display:grid;place-items:center;font-size:28px; }
 #discover h2 { margin-top:24px; }
 #creatorFollow { margin-right:8px; }
+
+.playlist-buttons { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0; }
+.playlist-add { font-size:.75rem; padding:5px 8px; border:1px solid #675687; border-radius:7px; background:#211a32; color:#c5dfff; cursor:pointer; }
+.row .playlist-add { grid-column:3/-1; justify-self:start; }
+#playlistPicker select { width:100%; display:block; margin-top:8px; }
+#personalPlaylists,#recentlyPlayedSongs { margin-bottom:20px; }

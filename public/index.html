@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261209-discovery-39" />
+    <link rel="stylesheet" href="style.css?v=20261209-playlists-40" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -277,10 +277,20 @@
       <section id="library" hidden>
         <p class="eye">YOUR SPACE</p>
         <h1>Your library</h1>
+        <h2>My playlists</h2><button id="createPersonalPlaylist" type="button" class="primary-button">+ Create playlist</button>
+        <div id="personalPlaylists" class="discovery-artist-grid"></div>
+        <h2>Recently played</h2><label id="recentHistoryLabel" hidden><input id="recentHistoryToggle" type="checkbox" /> Save recently played tracks</label><button id="clearRecentlyPlayed" type="button">Clear history</button>
+        <div id="recentlyPlayedSongs"></div>
         <p id="libraryCount" class="library-count">0 saved tracks</p>
         <div id="songs" class="library-songs-list"></div>
         <h2>Artists you follow</h2><div id="libraryFollowing" class="discovery-artist-grid"></div>
         <div id="libraryCategories" class="library-category-rows"></div>
+      </section>
+      <section id="playlist" hidden>
+        <button data-v="library" type="button">← Your library</button>
+        <div class="creator-profile-header"><div><p class="eye">D50 PLAYLIST</p><h1 id="playlistTitle">Playlist</h1><p id="playlistMeta"></p></div></div>
+        <div class="playlist-buttons"><button id="playlistPlay" type="button" class="primary-button">▶ Play playlist</button><button id="playlistRename" type="button" hidden>Rename</button><button id="playlistShareSwitch" type="button" hidden>Enable sharing</button><button id="playlistCopy" type="button" hidden>Copy link</button><button id="playlistDelete" type="button" hidden>Delete playlist</button></div>
+        <p id="playlistStatus" role="status"></p><div id="playlistTracks"></div>
       </section>
       <section id="category" hidden>
         <p class="eye">CATEGORY</p>
@@ -757,6 +767,7 @@
         <p id="createCategoryMessage" class="form-message"></p>
       </div>
     </div>
+    <section id="playlistPicker" class="d50-cookie-banner" aria-label="Add song to playlist" hidden><h2>Add to playlist</h2><label>Playlist<select id="playlistPickerSelect"></select></label><button id="playlistPickerConfirm" type="button">Add track</button><button id="playlistPickerClose" type="button">Cancel</button></section>
     <section id="cookieBanner" class="d50-cookie-banner" aria-label="Cookie settings" hidden>
       <h2>Your privacy on D50</h2>
       <p>Essential storage keeps login and free listening access working. Optional settings remember your layout and help creators measure listening. No advertising cookies are included in this app.</p>
@@ -775,6 +786,6 @@
       <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
     </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261209-discovery-39"></script>
+    <script src="script.js?v=20261209-playlists-40"></script>
   </body>
 </html>

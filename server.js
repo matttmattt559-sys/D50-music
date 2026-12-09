@@ -1013,6 +1013,7 @@ function publicUser(user) {
     isAffiliate: Boolean(user.isAffiliate),
     creatorProfile: creatorProfile(user),
     followedCreatorIds: followedArtists(user),
+    recentHistoryEnabled: user.recentHistoryEnabled === true,
     affiliateCode: user.affiliateCode || null,
     referralCount: Number(user.referralCount || 0),
     affiliateApplication: {
@@ -2158,7 +2159,7 @@ app.get("/api/privacy/export", auth, async (request,response) => {
     affiliate = (await postgres.query("SELECT affiliate_code,gross_amount,refunded_amount,commission_amount,paid_amount,created_at FROM affiliate_commissions WHERE affiliate_user_id=$1",[id])).rows;
   }
   response.setHeader("Cache-Control","private, no-store");
-  response.attachment("d50-account-data.json").json({generatedAt:new Date().toISOString(),profile,tracks,categories,likes,categoryLikes,notices,privacyRequests:requests.map(({id,status,createdAt,decision,decidedAt})=>({id,status,createdAt,decision,decidedAt})),listening,earnings,affiliate});
+  response.attachment("d50-account-data.json").json({generatedAt:new Date().toISOString(),profile,tracks,categories,likes,categoryLikes,notices,playlists:playlistItems(account),recentlyPlayed:account.recentPlayedIds||[],privacyRequests:requests.map(({id,status,createdAt,decision,decidedAt})=>({id,status,createdAt,decision,decidedAt})),listening,earnings,affiliate});
 });
 app.get("/api/privacy/requests", auth, (request,response) => {
   response.setHeader("Cache-Control","no-store");
@@ -3827,6 +3828,86 @@ app.get("/api/songs", optionalAuth, async (request, response) => {
   response.setHeader("X-Has-More", String(offset + pageSongs.length < total));
   const accounts = readUsers();
   response.json(pageSongs.map((song) => publicSong(song, request.user, accounts)));
+});
+
+function playlistItems(account) {
+  return Array.isArray(account?.personalPlaylists) ? account.personalPlaylists : [];
+}
+function visiblePlaylistTracks(ids, viewer, catalog = discoveryCatalog()) {
+  const byId = new Map(catalog.tracks.map(song => [song.id,song]));
+  return ids.map(id=>byId.get(id)).filter(Boolean).map(song=>publicSong(song,viewer,catalog.accounts));
+}
+function playlistSummary(list) {
+  return {id:list.id,name:list.name,shared:list.shared===true,trackCount:list.trackIds.length,updatedAt:list.updatedAt};
+}
+app.get("/api/playlists", auth, (request,response) => {
+  response.setHeader("Cache-Control","private, no-store");
+  response.json(playlistItems(request.user).map(playlistSummary));
+});
+app.post("/api/playlists", auth, async (request,response) => {
+  const name=sanitizeText(request.body.name,80);
+  const accounts=readUsers(), account=accounts.find(item=>item.id===request.user.id);
+  if(!account || !name || account.banned) return response.status(400).json({error:"Enter a playlist name."});
+  const lists=playlistItems(account);
+  if(lists.length>=100) return response.status(409).json({error:"Playlist limit reached (100)."});
+  const list={id:crypto.randomUUID(),name,shared:false,trackIds:[],updatedAt:Date.now()};
+  account.personalPlaylists=[...lists,list];await writeUsers(accounts);
+  response.status(201).json(playlistSummary(list));
+});
+app.get("/api/playlists/:id", optionalAuth, (request,response) => {
+  const catalog=discoveryCatalog();
+  const owner=catalog.accounts.find(account=>!account.banned&&playlistItems(account).some(item=>item.id===request.params.id));
+  const list=playlistItems(owner).find(item=>item.id===request.params.id);
+  const own=owner?.id===request.user?.id && !!owner;
+  if(!list || (!own && !list.shared))return response.status(404).json({error:"Playlist unavailable or private."});
+  response.setHeader("Cache-Control","private, no-store");
+  response.json({...playlistSummary(list),own,creator:creatorProfile(owner)?.name,songs:visiblePlaylistTracks(list.trackIds,request.user,catalog)});
+});
+app.patch("/api/playlists/:id", auth, async (request,response) => {
+  const accounts=readUsers(),account=accounts.find(item=>item.id===request.user.id);
+  const list=playlistItems(account).find(item=>item.id===request.params.id);
+  if(!list||account.banned)return response.status(404).json({error:"Playlist unavailable."});
+  const {action,songId}=request.body;
+  if(action==="rename"){
+    const name=sanitizeText(request.body.name,80);if(!name)return response.status(400).json({error:"Name required."});list.name=name;
+  }else if(action==="share"&&typeof request.body.shared==="boolean"){list.shared=request.body.shared;}
+  else if(action==="add"){
+    if(!discoveryCatalog().tracks.some(song=>song.id===songId))return response.status(404).json({error:"Song unavailable."});
+    if(!list.trackIds.includes(songId)){if(list.trackIds.length>=500)return response.status(409).json({error:"Playlist limit reached (500 tracks)."});list.trackIds.push(songId);}
+  }else if(action==="remove"){list.trackIds=list.trackIds.filter(id=>id!==songId);}
+  else return response.status(400).json({error:"Invalid playlist action."});
+  list.updatedAt=Date.now();await writeUsers(accounts);response.json(playlistSummary(list));
+});
+app.delete("/api/playlists/:id",auth,async(request,response)=>{
+  const accounts=readUsers(),account=accounts.find(item=>item.id===request.user.id);
+  if(!account||!playlistItems(account).some(item=>item.id===request.params.id))return response.status(404).json({error:"Playlist unavailable."});
+  account.personalPlaylists=playlistItems(account).filter(item=>item.id!==request.params.id);await writeUsers(accounts);response.json({ok:true});
+});
+app.get("/api/library/recent",auth,(request,response)=>{
+  const recent=Array.isArray(request.user.recentPlayedIds)?request.user.recentPlayedIds:[];
+  response.setHeader("Cache-Control","private, no-store");
+  response.json(visiblePlaylistTracks(recent,request.user));
+});
+app.post("/api/library/recent",auth,async(request,response)=>{
+  const accounts=readUsers(),account=accounts.find(item=>item.id===request.user.id);
+  const songId=request.body.songId;
+  if(!account||account.banned||!discoveryCatalog().tracks.some(song=>song.id===songId))return response.status(404).json({error:"Track unavailable."});
+  if (account.recentHistoryEnabled !== true) return response.status(403).json({error:"Listening history is disabled."});
+  const ids=Array.isArray(account.recentPlayedIds)?account.recentPlayedIds:[];
+  account.recentPlayedIds=[songId,...ids.filter(id=>id!==songId)].slice(0,100);
+  await writeUsers(accounts);response.json({ok:true});
+});
+app.post("/api/library/recent/settings",auth,async(request,response)=>{
+  const accounts=readUsers(),account=accounts.find(item=>item.id===request.user.id);
+  if(!account||typeof request.body.enabled!=="boolean")return response.status(400).json({error:"Invalid history setting."});
+  account.recentHistoryEnabled=request.body.enabled;
+  if(!account.recentHistoryEnabled)account.recentPlayedIds=[];
+  await writeUsers(accounts);response.json({enabled:account.recentHistoryEnabled});
+});
+app.delete("/api/library/recent",auth,async(request,response)=>{
+  const accounts=readUsers(),account=accounts.find(item=>item.id===request.user.id);
+  if(!account)return response.status(404).json({error:"Account unavailable."});
+  account.recentPlayedIds=[];await writeUsers(accounts);response.json({ok:true});
 });
 
 app.get("/api/library/songs", auth, (request, response) => {
