@@ -864,6 +864,8 @@ async function openCreator(id) {
   $("#creatorTrackCount").textContent = "";
   $("#creatorMessage").textContent = "";
   $("#creatorSongs").replaceChildren();
+  $("#creatorReleases").replaceChildren();
+  $("#createRelease").hidden=true;
   $("#copyCreatorLink").disabled = true;
   try {
     const response = await apiFetch("/api/creators/" + encodeURIComponent(id), { cache: "no-store" });
@@ -909,6 +911,9 @@ async function openCreator(id) {
       loadCreatorEarnings(id);
     }
     rows($("#creatorSongs"), creatorTracks);
+    renderReleases($("#creatorReleases"),data.releases||[]);
+    $("#createRelease").hidden=user?.id!==id||!!user?.banned;
+    $("#createRelease").onclick=()=>openReleaseEditor(null);
   } catch (error) {
     if (request !== creatorRequest) return;
     $("#creatorName").textContent = "Artist unavailable";
@@ -1094,9 +1099,93 @@ $("#playlistRename").onclick=()=>{const name=prompt("New playlist name",activePl
 $("#playlistShareSwitch").onclick=()=>{if(activePlaylist)updateActivePlaylist({action:"share",shared:!activePlaylist.shared});};
 $("#playlistCopy").onclick=async()=>{if(!activePlaylist?.shared)return;const url=new URL("/",location.origin);url.searchParams.set("playlist",activePlaylist.id);try{await navigator.clipboard.writeText(url.href);$("#playlistStatus").textContent="Link copied.";}catch{prompt("Copy playlist link",url.href);}};
 $("#playlistDelete").onclick=async()=>{if(!activePlaylist?.own||!confirm("Delete this playlist? Songs stay in D50."))return;try{await playlistApi("/api/playlists/"+activePlaylist.id,"DELETE");activePlaylist=null;view("library");}catch(error){$("#playlistStatus").textContent=error.message;}};
+let activeRelease=null, releaseRequest=0, editedRelease=null, releaseSelection=[], releaseAvailable=[];
+function renderReleases(container,items){
+  container.replaceChildren();
+  for(const item of items){
+    const button=document.createElement("button");button.type="button";button.className="release-card";
+    if(item.coverUrl){const image=document.createElement("img");image.src=item.coverUrl;image.alt="";button.append(image);}
+    else{const placeholder=document.createElement("span");placeholder.className="release-placeholder";placeholder.textContent="♫";button.append(placeholder);}
+    const title=document.createElement("strong");title.textContent=item.title;
+    const meta=document.createElement("small");meta.textContent=`${item.type.toUpperCase()} · ${item.releaseDate} · ${item.trackCount} tracks`;
+    const artist=document.createElement("small");artist.textContent=item.artistName;
+    button.append(title,meta,artist);button.onclick=()=>openRelease(item.id);container.append(button);
+  }
+  if(!items.length)container.textContent="No releases yet.";
+}
+async function loadDiscoverReleases(){
+  const container=$("#discoverReleases");
+  try{const data=await playlistApi("/api/releases");if(!$("#discover").hidden)renderReleases(container,data);}
+  catch(error){container.textContent=error.message;}
+}
+async function openRelease(id){
+  const request=++releaseRequest,owner=user?.id;activeRelease=null;view("release");
+  $("#releaseTitle").textContent="Loading release…";$("#releaseMeta").textContent="";$("#releaseType").textContent="RELEASE";$("#releaseStatus").textContent="";$("#releaseCover").hidden=true;$("#releaseTracks").replaceChildren();
+  $("#releasePlay").disabled=true;$("#releaseCopy").disabled=true;$("#releaseEdit").hidden=true;$("#releaseDelete").hidden=true;
+  try{
+    const item=await playlistApi("/api/releases/"+encodeURIComponent(id));
+    if(request!==releaseRequest||owner!==user?.id||$("#release").hidden)return;
+    item.songs=hydratePlaylistTracks(item.songs);activeRelease=item;
+    $("#releaseTitle").textContent=item.title;$("#releaseType").textContent=item.type.toUpperCase();
+    $("#releaseMeta").textContent=`${item.artistName} · ${item.releaseDate} · ${item.songs.length} tracks`;
+    if(item.coverUrl){$("#releaseCover").src=item.coverUrl;$("#releaseCover").hidden=false;}
+    $("#releasePlay").disabled=!item.songs.length;$("#releaseCopy").disabled=!item.songs.length;
+    $("#releaseEdit").hidden=!item.own;$("#releaseDelete").hidden=!item.own;
+    rows($("#releaseTracks"),item.songs);
+    if(!item.songs.length)$("#releaseTracks").textContent="No available tracks.";
+  }catch(error){if(request===releaseRequest)$("#releaseStatus").textContent=error.message;}
+}
+$("#releaseBack").onclick=()=>activeRelease?openCreator(activeRelease.creatorId):view("discover");
+$("#releasePlay").onclick=()=>{if(activeRelease?.songs.length)play(activeRelease.songs[0],activeRelease.songs,"release:"+activeRelease.id);};
+$("#releaseCopy").onclick=async()=>{if(!activeRelease)return;const url=new URL("/",location.origin);url.searchParams.set("release",activeRelease.id);try{await navigator.clipboard.writeText(url.href);$("#releaseStatus").textContent="Link copied.";}catch{prompt("Copy release link",url.href);}};
+$("#releaseEdit").onclick=()=>{if(activeRelease?.own)openReleaseEditor(activeRelease);};
+$("#releaseDelete").onclick=async()=>{if(!activeRelease?.own||!confirm("Delete this release? The individual songs stay in D50."))return;const item=activeRelease;try{await playlistApi("/api/releases/"+item.id,"DELETE");openCreator(item.creatorId);}catch(error){$("#releaseStatus").textContent=error.message;}};
+function renderReleaseChoices(){
+  const container=$("#releaseSongChoices");container.replaceChildren();
+  const order=[...releaseSelection,...releaseAvailable.map(song=>song.id).filter(id=>!releaseSelection.includes(id))];
+  for(const id of order){
+    const song=releaseAvailable.find(item=>item.id===id);if(!song)continue;
+    const row=document.createElement("div");row.className="release-choice";
+    const label=document.createElement("label"),check=document.createElement("input");check.type="checkbox";check.checked=releaseSelection.includes(id);
+    check.onchange=()=>{if(check.checked)releaseSelection.push(id);else releaseSelection=releaseSelection.filter(value=>value!==id);renderReleaseChoices();};
+    label.append(check,document.createTextNode(" "+song.title));row.append(label);
+    if(check.checked)for(const delta of [-1,1]){
+      const move=document.createElement("button");move.type="button";move.textContent=delta<0?"↑":"↓";move.setAttribute("aria-label",delta<0?"Move up":"Move down");
+      const index=releaseSelection.indexOf(id);move.disabled=index+delta<0||index+delta>=releaseSelection.length;
+      move.onclick=()=>{[releaseSelection[index],releaseSelection[index+delta]]=[releaseSelection[index+delta],releaseSelection[index]];renderReleaseChoices();};row.append(move);
+    }
+    container.append(row);
+  }
+  if(!order.length)container.textContent="Upload an approved song first.";
+}
+async function openReleaseEditor(item){
+  if(!user||user.banned)return;
+  const owner=user.id;
+  editedRelease=item;view("releaseEditor");$("#releaseFormStatus").textContent="Loading tracks…";
+  const form=$("#releaseForm");const submit=form.querySelector("button[type=submit]");submit.disabled=true;
+  $("#releaseSongChoices").replaceChildren();$("#releaseEditorTitle").textContent=item?"Edit release":"Create a release";
+  $("#releaseFormTitle").value=item?.title||"";$("#releaseFormType").value=item?.type||"single";
+  const today=new Date().toISOString().slice(0,10);$("#releaseFormDate").max=today;$("#releaseFormDate").value=item?.releaseDate||today;
+  try{
+    const data=await playlistApi("/api/creators/"+encodeURIComponent(owner));
+    if(user?.id!==owner||$("#releaseEditor").hidden)return;
+    releaseAvailable=data.songs;releaseSelection=(item?.songs||[]).map(song=>song.id).filter(id=>releaseAvailable.some(song=>song.id===id));
+    renderReleaseChoices();$("#releaseFormStatus").textContent="";submit.disabled=false;
+  }catch(error){$("#releaseFormStatus").textContent=error.message;}
+}
+$("#releaseEditorBack").onclick=()=>{if(user)openCreator(user.id);else view("home");};
+$("#releaseForm").onsubmit=async event=>{
+  event.preventDefault();const button=event.currentTarget.querySelector("button[type=submit]");button.disabled=true;
+  try{
+    const data=await playlistApi("/api/releases","POST",{id:editedRelease?.id,title:$("#releaseFormTitle").value,type:$("#releaseFormType").value,releaseDate:$("#releaseFormDate").value,trackIds:releaseSelection});
+    await openRelease(data.id);
+  }catch(error){$("#releaseFormStatus").textContent=error.message;}finally{button.disabled=false;}
+};
+let initialRelease=new URLSearchParams(location.search).get("release");
 let initialPlaylist=new URLSearchParams(location.search).get("playlist");
 let initialArtist = new URLSearchParams(location.search).get("artist");
 function openInitialArtist() {
+  if (initialRelease) {const id=initialRelease;initialRelease=null;openRelease(id);return;}
   if (initialPlaylist) {const id=initialPlaylist;initialPlaylist=null;openPlaylist(id);return;}
   if (!initialArtist) return;
   const id = initialArtist;
@@ -2317,6 +2406,7 @@ async function deleteSong(song) {
   if (!$("#creator").hidden && creatorId) await openCreator(creatorId);
   if (!$("#discover").hidden) await loadDiscovery();
   if (!$("#playlist").hidden && activePlaylist) await openPlaylist(activePlaylist.id);
+  if (!$("#release").hidden && activeRelease) await openRelease(activeRelease.id);
 }
 const deleteManagedSong = deleteSong;
 function renderUploadedSongsManager() {
@@ -2698,6 +2788,7 @@ async function loadDiscovery(append=false) {
     $("#discoveryMatches").hidden=!query;$("#discoveryDefault").hidden=!!query;
     if(query)discoverySongRows($("#discoverySearchTracks"),data.searchTracks);
     else if(!append){
+      loadDiscoverReleases();
       discoverySongRows($("#discoveryFollowingTracks"),data.newFromFollowing);
       discoverySongRows($("#discoveryCharts"),data.charts,true);
       discoverySongRows($("#discoveryRecommended"),data.recommended);
@@ -5135,7 +5226,7 @@ $("#accountAction").onclick = async () => {
     sessionToken = "";
     localStorage.removeItem("d50_session");
     user = null;
-    activePlaylist=null;playlistTrackCache.clear();playlistRequest++;libraryPlaylistRequest++;$("#playlistPicker").hidden=true;
+    activeRelease=null;releaseRequest++;releaseAvailable=[];releaseSelection=[];activePlaylist=null;playlistTrackCache.clear();playlistRequest++;libraryPlaylistRequest++;$("#playlistPicker").hidden=true;
     $("#personalPlaylists").replaceChildren();$("#recentlyPlayedSongs").replaceChildren();$("#playlistTracks").replaceChildren();
     songs = [];
     categories = [];

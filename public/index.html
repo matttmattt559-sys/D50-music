@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261209-playlists-40" />
+    <link rel="stylesheet" href="style.css?v=20261209-releases-41" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -271,6 +271,7 @@
         <div id="discoveryDefault">
           <h2>New from artists you follow</h2><div id="discoveryFollowingTracks"></div>
           <h2>Trending · last 7 days</h2><p>Ranked by qualified streams, then public likes.</p><div id="discoveryCharts"></div>
+          <h2>Latest releases</h2><div id="discoverReleases" class="release-grid"></div>
           <h2>For you</h2><p>Based on artists you follow, liked music and popular tracks.</p><div id="discoveryRecommended"></div>
         </div>
       </section>
@@ -285,6 +286,22 @@
         <div id="songs" class="library-songs-list"></div>
         <h2>Artists you follow</h2><div id="libraryFollowing" class="discovery-artist-grid"></div>
         <div id="libraryCategories" class="library-category-rows"></div>
+      </section>
+      <section id="release" hidden>
+        <button id="releaseBack" type="button">← Artist</button>
+        <div class="creator-profile-header"><img id="releaseCover" alt="" hidden /><div><p class="eye" id="releaseType">RELEASE</p><h1 id="releaseTitle">Release</h1><p id="releaseMeta"></p></div></div>
+        <div class="playlist-buttons"><button id="releasePlay" type="button" class="primary-button">▶ Play release</button><button id="releaseCopy" type="button">Copy link</button><button id="releaseEdit" type="button" hidden>Edit release</button><button id="releaseDelete" type="button" hidden>Delete release</button></div>
+        <p id="releaseStatus" role="status"></p><div id="releaseTracks"></div>
+      </section>
+      <section id="releaseEditor" hidden>
+        <button id="releaseEditorBack" type="button">← Artist</button><h1 id="releaseEditorTitle">Create a release</h1>
+        <form id="releaseForm" class="creator-profile-editor">
+          <label>Title<input id="releaseFormTitle" maxlength="100" required /></label>
+          <label>Release type<select id="releaseFormType"><option value="single">Single</option><option value="ep">EP</option><option value="album">Album</option></select></label>
+          <label>Release date<input id="releaseFormDate" type="date" required /></label>
+          <p>Choose your approved songs. Use ↑ and ↓ to arrange the selected tracks. The release uses the first available track cover.</p>
+          <div id="releaseSongChoices"></div><button type="submit" class="primary-button">Save release</button>
+        </form><p id="releaseFormStatus" role="status"></p>
       </section>
       <section id="playlist" hidden>
         <button data-v="library" type="button">← Your library</button>
@@ -329,6 +346,8 @@
           <div class="creator-analytics-table"><table><thead><tr><th>Track</th><th>Streams</th><th>Listeners</th><th>Likes</th></tr></thead><tbody id="creatorAnalyticsTracks"></tbody></table></div>
         </section>
         <p id="creatorMessage" role="status"></p>
+        <h2>Discography</h2><button id="createRelease" type="button" class="primary-button" hidden>+ Create release</button>
+        <div id="creatorReleases" class="release-grid"></div>
         <h2>Music</h2><div id="creatorSongs"></div>
       </section>
       <section id="upload" hidden>
@@ -786,6 +805,6 @@
       <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
     </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261209-playlists-40"></script>
+    <script src="script.js?v=20261209-releases-41"></script>
   </body>
 </html>

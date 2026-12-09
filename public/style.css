@@ -5313,3 +5313,12 @@ button {
 .row .playlist-add { grid-column:3/-1; justify-self:start; }
 #playlistPicker select { width:100%; display:block; margin-top:8px; }
 #personalPlaylists,#recentlyPlayedSongs { margin-bottom:20px; }
+
+.release-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:12px; margin:16px 0; }
+.release-card { display:flex; flex-direction:column; align-items:flex-start; gap:6px; text-align:left; min-width:0; overflow-wrap:anywhere; border:1px solid #514765; background:#211a32; border-radius:12px; padding:12px; }
+.release-card img,.release-placeholder { width:100%; aspect-ratio:1; object-fit:cover; border-radius:9px; background:#39285a; }
+.release-placeholder { display:grid; place-items:center; font-size:36px; }
+#releaseCover { width:150px; height:150px; border-radius:10px; }
+.release-choice { display:flex; align-items:center; gap:8px; padding:8px; border-bottom:1px solid #514765; }
+.release-choice label { flex:1; overflow-wrap:anywhere; }
+.release-choice input[type=checkbox] { width:auto; display:inline-block; }

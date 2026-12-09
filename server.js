@@ -2159,7 +2159,7 @@ app.get("/api/privacy/export", auth, async (request,response) => {
     affiliate = (await postgres.query("SELECT affiliate_code,gross_amount,refunded_amount,commission_amount,paid_amount,created_at FROM affiliate_commissions WHERE affiliate_user_id=$1",[id])).rows;
   }
   response.setHeader("Cache-Control","private, no-store");
-  response.attachment("d50-account-data.json").json({generatedAt:new Date().toISOString(),profile,tracks,categories,likes,categoryLikes,notices,playlists:playlistItems(account),recentlyPlayed:account.recentPlayedIds||[],privacyRequests:requests.map(({id,status,createdAt,decision,decidedAt})=>({id,status,createdAt,decision,decidedAt})),listening,earnings,affiliate});
+  response.attachment("d50-account-data.json").json({generatedAt:new Date().toISOString(),profile,tracks,categories,likes,categoryLikes,notices,playlists:playlistItems(account),releases:creatorReleases(account),recentlyPlayed:account.recentPlayedIds||[],privacyRequests:requests.map(({id,status,createdAt,decision,decidedAt})=>({id,status,createdAt,decision,decidedAt})),listening,earnings,affiliate});
 });
 app.get("/api/privacy/requests", auth, (request,response) => {
   response.setHeader("Cache-Control","no-store");
@@ -3715,6 +3715,59 @@ app.post("/api/creators/:id/follow", auth, async (request,response) => {
   response.json({following:ids.has(target.id),followers:accounts.filter(item=>!item.banned&&followedArtists(item).includes(target.id)).length});
 });
 
+function creatorReleases(account) {
+  return Array.isArray(account?.musicReleases) ? account.musicReleases : [];
+}
+function releaseSummary(release, account, tracks) {
+  const byId = new Map(tracks.map(song => [song.id,song]));
+  const visible = release.trackIds.map(id=>byId.get(id)).filter(song=>song && (song.ownerId||song.uploadedBy)===account.id);
+  return {id:release.id,title:release.title,type:release.type,releaseDate:release.releaseDate,creatorId:account.id,artistName:creatorProfile(account).name,trackCount:visible.length,coverUrl:visible.find(song=>song.coverUrl)?.coverUrl||null};
+}
+function validReleaseDate(value) {
+  if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  const date=new Date(value+"T00:00:00Z");
+  return Number.isFinite(+date)&&date.toISOString().slice(0,10)===value&&value<=new Date().toISOString().slice(0,10);
+}
+app.get("/api/releases",optionalAuth,(request,response)=>{
+  const {accounts,tracks}=discoveryCatalog();
+  const releases=accounts.filter(account=>!account.banned).flatMap(account=>creatorReleases(account).map(release=>releaseSummary(release,account,tracks))).filter(release=>release.trackCount>0).sort((a,b)=>b.releaseDate.localeCompare(a.releaseDate)||a.id.localeCompare(b.id));
+  response.setHeader("Cache-Control","no-store");
+  response.json(releases.slice(0,24));
+});
+app.get("/api/releases/:id",optionalAuth,(request,response)=>{
+  const catalog=discoveryCatalog();
+  const account=catalog.accounts.find(account=>!account.banned&&creatorReleases(account).some(item=>item.id===request.params.id));
+  const release=creatorReleases(account).find(item=>item.id===request.params.id);
+  if(!release)return response.status(404).json({error:"Release unavailable."});
+  const own=account.id===request.user?.id;
+  const summary=releaseSummary(release,account,catalog.tracks);
+  if(!summary.trackCount&&!own)return response.status(404).json({error:"Release unavailable."});
+  const songs=visiblePlaylistTracks(release.trackIds,request.user,catalog).filter(song=>(song.ownerId||song.uploadedBy)===account.id);
+  response.setHeader("Cache-Control","private, no-store");
+  response.json({...summary,own,songs});
+});
+app.post("/api/releases",auth,async(request,response)=>{
+  const {accounts,tracks}=discoveryCatalog();
+  const account=accounts.find(item=>item.id===request.user.id&&!item.banned);
+  const title=sanitizeText(request.body.title,100),type=request.body.type,releaseDate=request.body.releaseDate;
+  const trackIds=Array.isArray(request.body.trackIds)?[...new Set(request.body.trackIds)]:[];
+  const owned=new Set(tracks.filter(song=>(song.ownerId||song.uploadedBy)===request.user.id).map(song=>song.id));
+  if(!account||!title||!["single","ep","album"].includes(type)||!validReleaseDate(releaseDate)||!trackIds.length||trackIds.length>100||trackIds.some(id=>typeof id!=="string"||!owned.has(id))||(type==="single"&&trackIds.length!==1))
+    return response.status(400).json({error:"Choose a title, valid past or current date, and your own approved tracks. A single contains one track."});
+  const releases=creatorReleases(account);
+  const editId=request.body.id;
+  if(editId&&!releases.some(item=>item.id===editId))return response.status(404).json({error:"Release unavailable."});
+  if(!editId&&releases.length>=100)return response.status(409).json({error:"Release limit reached (100)."});
+  const release={id:editId||crypto.randomUUID(),title,type,releaseDate,trackIds,updatedAt:Date.now()};
+  account.musicReleases=[...releases.filter(item=>item.id!==release.id),release];await writeUsers(accounts);
+  response.json(releaseSummary(release,account,tracks));
+});
+app.delete("/api/releases/:id",auth,async(request,response)=>{
+  const accounts=readUsers(),account=accounts.find(item=>item.id===request.user.id);
+  if(!account||!creatorReleases(account).some(item=>item.id===request.params.id))return response.status(404).json({error:"Release unavailable."});
+  account.musicReleases=creatorReleases(account).filter(item=>item.id!==request.params.id);await writeUsers(accounts);response.json({ok:true});
+});
+
 app.get("/api/creators/:id", optionalAuth, (request, response) => {
   const creator = readUsers().find((account) => account.id === request.params.id && !account.banned);
   if (!creator) return response.status(404).json({ error: "Creator not available." });
@@ -3725,7 +3778,7 @@ app.get("/api/creators/:id", optionalAuth, (request, response) => {
   if (!tracks.length && !creator.creatorProfile && request.user?.id !== creator.id)
     return response.status(404).json({ error: "Creator not available." });
   const accounts = readUsers();
-  response.json({ profile: creatorProfile(creator), following: followedArtists(request.user).includes(creator.id), followers: accounts.filter(account=>!account.banned&&followedArtists(account).includes(creator.id)).length, songs: tracks.map((song) => publicSong(song, request.user, accounts)) });
+  response.json({ profile: creatorProfile(creator), releases: creatorReleases(creator).map(release=>releaseSummary(release,creator,tracks)).filter(release=>release.trackCount>0||request.user?.id===creator.id).sort((a,b)=>b.releaseDate.localeCompare(a.releaseDate)), following: followedArtists(request.user).includes(creator.id), followers: accounts.filter(account=>!account.banned&&followedArtists(account).includes(creator.id)).length, songs: tracks.map((song) => publicSong(song, request.user, accounts)) });
 });
 
 app.post("/api/creator/profile", auth, upload.single("cover"), async (request, response) => {
