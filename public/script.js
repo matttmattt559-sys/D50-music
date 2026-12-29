@@ -283,13 +283,6 @@ const audio = $("#audio"),
       ? Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0")
       : "0:00";
 let discoverFilter="all";
-function placeSearch(inDiscover){
-  const input=$("#query"), host=$(inDiscover?"#discoverSearch":"#headerSearch");
-  if(input.parentNode===host)return;
-  const focused=document.activeElement===input;
-  host.append(input);
-  if(focused)input.focus();
-}
 $("#discoverFilters").addEventListener("click",event=>{
   const button=event.target.closest("[data-search-filter]");
   if(!button)return;
@@ -300,7 +293,6 @@ function view(id) {
   closeSongActionMenu();
   if (id === "upload" && !user) return showAuth(true);
   $$("main > section").forEach((x) => (x.hidden = x.id !== id));
-  placeSearch(id==="discover");
   if (id === "upload") { renderUploadedSongsManager(); if(user?.adminMode==="master")loadAdminCatalog(); maybeShowUploadWarning(); }
   if(id==="home" && songPage>0){renderHomeSongRows(true);updateActiveSong();if(homeChartState==="error")loadHomeChart();}
   if (id === "discover") {clearTimeout(discoveryTimer);loadDiscovery();}
@@ -3213,7 +3205,6 @@ $("#query").oninput = (e) => {
   discoveryRelated="";discoveryGenre="";
   clearTimeout(discoveryTimer); discoveryRequest++;
   $$("main > section").forEach(x=>x.hidden=x.id!=="discover");
-  placeSearch(true);
   discoveryTimer=setTimeout(()=>loadDiscovery(),250);
 };
 $("#file").onchange = (e) =>
