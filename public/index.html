@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261229-sidebar-57" />
+    <link rel="stylesheet" href="style.css?v=20261229-top-bar-restored-58" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -83,7 +83,6 @@
           <span class="nav-icon">⇧</span
           ><span class="nav-label">Upload music</span>
         </button>
-        <button id="mobileSidebarActions" type="button" aria-controls="sidebarActions" aria-expanded="false"><span class="nav-icon" aria-hidden="true">⋯</span><span class="nav-label">More</span></button>
       </nav>
       <button id="createCategory" class="create-category">
         <span class="nav-icon">＋</span
@@ -133,7 +132,26 @@
           ♥ Silver Boost
         </button>
       </div>
-      <div id="sidebarActions" class="sidebar-actions" role="group" aria-label="Account and app actions">
+      <div class="online">
+        <span id="accessBadge">Guest</span>
+        <b id="profileEmail">Guest</b>
+        <small id="trialTimer">5 of 5 free listens left</small>
+        <button id="cancelSubscriptionButton" class="cancel-subscription-link" type="button" hidden>
+          Premium pass details
+        </button>
+        <button id="manageGroupSubscription" class="cancel-subscription-link" type="button" hidden>
+          Manage Group Subscription
+        </button>
+        <button id="myCreatorProfile" class="cancel-subscription-link" type="button" hidden>My artist profile</button>
+        <button id="privacyControls" class="cancel-subscription-link" type="button" hidden>Privacy &amp; account data</button>
+        <button id="cookieSettingsSidebar" class="cancel-subscription-link" type="button">Cookie settings</button>
+        <button id="accountAction" class="logout" hidden>Log out</button>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <input id="query" type="search" maxlength="80" aria-label="Search artists, genres or tracks" placeholder="Search artists, genres or tracks" />
+        <div class="header-account">
           <button
             id="mobileGroupSubscription"
             class="mobile-group-button"
@@ -144,7 +162,7 @@
           </button>
           <button
             id="reportContentButton"
-            class="report-content-button"
+            class="report-content-button hidden md:flex"
             type="button"
           >
             Report
@@ -174,7 +192,7 @@
             </svg>
           </button>
           <button id="topAccess" class="top-access" type="button">
-            Guest · 5 of 5 previews
+            Guest · 5/5 * 10sec
           </button>
           <button
             id="headerUpgrade"
@@ -185,25 +203,6 @@
             Upgrade to Premium
           </button>
         </div>
-      <div class="online">
-        <span id="accessBadge">Guest</span>
-        <b id="profileEmail">Guest</b>
-        <small id="trialTimer">5 of 5 free listens left</small>
-        <button id="cancelSubscriptionButton" class="cancel-subscription-link" type="button" hidden>
-          Premium pass details
-        </button>
-        <button id="manageGroupSubscription" class="cancel-subscription-link" type="button" hidden>
-          Manage Group Subscription
-        </button>
-        <button id="myCreatorProfile" class="cancel-subscription-link" type="button" hidden>My artist profile</button>
-        <button id="privacyControls" class="cancel-subscription-link" type="button" hidden>Privacy &amp; account data</button>
-        <button id="cookieSettingsSidebar" class="cancel-subscription-link" type="button">Cookie settings</button>
-        <button id="accountAction" class="logout" hidden>Log out</button>
-      </div>
-    </aside>
-    <main>
-      <header>
-        <input id="query" type="search" maxlength="80" aria-label="Search artists, genres or tracks" placeholder="Search artists, genres or tracks" />
       </header>
       <section id="home">
         <div id="homeHero" class="hero">
@@ -788,6 +787,6 @@
       <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
     </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261229-sidebar-57"></script>
+    <script src="script.js?v=20261229-top-bar-restored-58"></script>
   </body>
 </html>
