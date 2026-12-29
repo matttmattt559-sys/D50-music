@@ -1321,6 +1321,16 @@ function createSongActions(song, deleteButton=null, categoryPicker=null) {
     appendSongShare(panel,song);
     const similar=document.createElement("button");similar.type="button";similar.textContent="Find similar songs";similar.onclick=()=>openSimilarSongs(song);panel.append(similar);
     if(deleteButton&&!deleteButton.hidden){deleteButton.textContent="Delete song";panel.append(deleteButton);}
+    const report = document.createElement("button");
+    report.type = "button";
+    report.textContent = "Report";
+    report.setAttribute("aria-label", "Report " + song.title);
+    report.onclick = event => {
+      event.stopPropagation();
+      closeSongActionMenu();
+      openReportForSong(song);
+    };
+    panel.append(report);
     panel.addEventListener("click",event=>{event.stopPropagation();if(event.target.closest("button"))closeSongActionMenu(true);});
     document.body.append(panel);openSongActionMenu={anchor,panel};
     anchor.setAttribute("aria-expanded","true");anchor.setAttribute("aria-controls","songActionPopover");positionSongActionMenu();
@@ -4946,36 +4956,16 @@ $("#affiliateApplicationForm").onsubmit = async (event) => {
     submit.disabled = false;
   }
 };
-let reportModeActive = false;
-let reportSelectionLocked = false;
-function startReportMode() {
-  if (reportModeActive) return finishReportMode();
+function openReportForSong(song) {
+  if (!song?.id) return;
   hideModals();
   finishBoostMode();
-  reportModeActive = true;
-  reportSelectionLocked = false;
-  document.body.classList.add("report-mode-active");
-  $("#reportModeBadge").hidden = false;
-  $("#reportContentButton").textContent = "Cancel report";
-}
-function openReportForSong(songId) {
-  if (!reportModeActive || reportSelectionLocked) return;
-  reportSelectionLocked = true;
-  reportModeActive = false;
-  document.body.classList.remove("report-mode-active");
-  $("#reportModeBadge").hidden = true;
-  $("#reportContentButton").textContent = "Report";
   const select = $("#reportSongSelect");
-  select.replaceChildren(new Option("Select a song…", ""));
-  [...new Map([...songs, ...creatorTracks, ...discoveryTracks.values(), ...musicTrackCache.values()].map(song => [song.id, song])).values()]
-    .sort((left, right) => String(left.title).localeCompare(String(right.title)))
-    .forEach((song) =>
-      select.append(new Option(song.title || "Untitled track", song.id)),
-    );
-  select.value = songId;
+  select.replaceChildren(new Option(song.title || "Untitled track", song.id));
+  select.value = song.id;
   $("#reportReasonInput").value = "";
   $("#reportContentLocation").textContent =
-    `Content location: ${queueSongById(songId)?.url || songId}`;
+    `Content location: ${song.url || song.id}`;
   $("#reportNoticeEmail").value = user?.email || "";
   $("#reportElectronicSignature").value = "";
   $("#reportUserDeclaration").checked = false;
@@ -4985,12 +4975,6 @@ function openReportForSong(songId) {
   $("#reportReasonInput").focus();
 }
 function finishReportMode() {
-  reportModeActive = false;
-  reportSelectionLocked = false;
-  document.body.classList.remove("report-mode-active");
-  $("#reportContentButton").textContent = "Report";
-  const badge = $("#reportModeBadge");
-  if (badge) badge.hidden = true;
   $("#reportSubmitModal").hidden = true;
   $("#reportConfirmationModal").hidden = true;
 }
@@ -5004,13 +4988,6 @@ function updateReportSubmitState() {
     !name.checkValidity() || !name.value.trim() ||
     !$("#reportUserDeclaration").checked;
 }
-$("#reportSongSelect").addEventListener("change", () => {
-  const songId = $("#reportSongSelect").value;
-  $("#reportContentLocation").textContent = songId
-    ? `Content location: ${queueSongById(songId)?.url || songId}`
-    : "";
-  updateReportSubmitState();
-});
 $("#reportReasonInput").addEventListener("input", updateReportSubmitState);
 $("#reportNoticeEmail").addEventListener("input", updateReportSubmitState);
 $("#reportElectronicSignature").addEventListener("input", updateReportSubmitState);
@@ -5055,25 +5032,6 @@ $("#reportSubmitForm").onsubmit = async (event) => {
     updateReportSubmitState();
   }
 };
-$("#reportContentButton").onclick = startReportMode;
-document.addEventListener("click", (event) => {
-  if (!reportModeActive) return;
-  const target = event.target.closest('[data-report-id][data-report-type="song"]');
-  if (!target || event.target.closest(".modal, #reportModeBadge")) return;
-  // A user can still press a song's Play control while report mode is on.
-  // Exit report mode and allow the original playback handler to run.
-  if (event.target.closest("button, select, option, input, a")) {
-    finishReportMode();
-    return;
-  }
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  openReportForSong(target.dataset.reportId);
-}, true);
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && reportModeActive) finishReportMode();
-});
-$("#cancelReportMode").onclick = finishReportMode;
 $("#reportConfirmationClose").onclick = finishReportMode;
 $("#reportConfirmationDone").onclick = finishReportMode;
 function finishBoostMode() {
@@ -5216,7 +5174,6 @@ function updateProfile() {
     updateFreeUploadsCount();
     purgeAdminUi();
   }
-  $("#reportContentButton").hidden = false;
   const affiliateButton = $("#affiliateApplyButton");
   // The application shortcut is for regular accounts. Master Admins manage
   // applications from the dedicated queue inside the Admin Hub instead.
@@ -5277,7 +5234,6 @@ function updateGuestProfile() {
   $("#adminHubButton").hidden = true;
   pendingUploads = [];
   updateFreeUploadsCount();
-  $("#reportContentButton").hidden = false;
   // Guests may see the Affiliate entry, but openAffiliateApplication() sends
   // them through the existing login/create-account gate before they can apply.
   $("#affiliateApplyButton").hidden = false;
