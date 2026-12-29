@@ -5452,3 +5452,9 @@ footer.player-footer .now span .playback-notice { white-space:normal; display:bl
 }
 
 @media (min-width:768px) { #headerSearch { max-width: min(45vw, 600px); } }
+
+/* On phones, song likes are controlled from the current-track player. */
+@media (max-width: 767px) {
+  main [data-song-id] button.heart { display: none !important; }
+  main [data-song-id] .card-like-wrap { pointer-events: none; }
+}
