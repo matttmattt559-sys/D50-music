@@ -104,6 +104,24 @@ function setSidebar(collapsed) {
 setSidebar(sidebarCollapsed);
 $("#sidebarToggle").onclick = () =>
   setSidebar(!sidebar.classList.contains("collapsed"));
+const mobileActionsToggle = $("#mobileSidebarActions");
+const sidebarActions = $("#sidebarActions");
+function setMobileSidebarActions(open, restoreFocus = false) {
+  sidebar.classList.toggle("actions-open", open);
+  mobileActionsToggle.setAttribute("aria-expanded", String(open));
+  if (restoreFocus && mobileActionsToggle.getClientRects().length) mobileActionsToggle.focus();
+}
+mobileActionsToggle.onclick = () => setMobileSidebarActions(!sidebar.classList.contains("actions-open"));
+sidebarActions.addEventListener("click", event => {
+  if (event.target.closest("button") && sidebar.classList.contains("actions-open")) setMobileSidebarActions(false, sidebarActions.contains(document.activeElement));
+});
+document.addEventListener("pointerdown", event => {
+  if (sidebar.classList.contains("actions-open") && !sidebarActions.contains(event.target) && !mobileActionsToggle.contains(event.target)) setMobileSidebarActions(false);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && sidebar.classList.contains("actions-open")) setMobileSidebarActions(false, true);
+});
+window.matchMedia("(max-width: 767px)").addEventListener("change", () => setMobileSidebarActions(false));
 let queueCompact = prefGet("d50_queue_compact") === "true";
 function setQueueCompact(compact) {
   queueCompact = Boolean(compact);
@@ -832,7 +850,7 @@ async function play(
     guestPreviewActive = true;
     localStorage.setItem("d50_guest_listens", String(guestListenCount));
     $("#trialTimer").textContent = `${Math.max(0,5-guestListenCount)} of 5 free listens left`;
-    $("#topAccess").textContent = `Guest · ${Math.max(0,5-guestListenCount)}/5 * 10sec`;
+    $("#topAccess").textContent = `Guest · ${Math.max(0,5-guestListenCount)} of 5 previews`;
   } else {
     let permission;
     try {
@@ -5197,7 +5215,7 @@ function updateGuestProfile() {
   creatorTracks = []; creatorId = null; creatorPlayback.clear(); discoveryTracks.clear(); discoveryRequest++; $("#libraryFollowing").replaceChildren(); creatorRequest++; listenMeasurement = null; playbackRequest++;
   $("#accessBadge").textContent = "Guest";
   $("#trialTimer").textContent = `${remaining} of 5 free listens left`;
-  $("#topAccess").textContent = `Guest · ${remaining}/5 * 10sec`;
+  $("#topAccess").textContent = `Guest · ${remaining} of 5 previews`;
   $("#uploadNavButton").hidden = true;
   $("#form").hidden = false;
   $("#bannedUploadNotice").hidden = true;

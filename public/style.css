@@ -5429,3 +5429,29 @@ footer.player-footer .now span .playback-notice { white-space:normal; display:bl
 }
 
 .song-actions-panel > button { margin:0; flex:none; min-width:0; box-sizing:border-box; }
+
+/* Account controls live beside navigation; phones open them from More. */
+.sidebar-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.sidebar-actions > button { width:100%; min-width:0; justify-content:center; text-align:center; white-space:normal; overflow-wrap:anywhere; }
+.sidebar-actions > button[hidden] { display:none !important; }
+.sidebar-actions > :is(#topAccess,#headerUpgrade,#adminHubButton) { grid-column:1/-1; }
+#mobileSidebarActions { display:none; }
+@media (min-width:768px) {
+  aside { display:flex; flex-direction:column; overflow-x:hidden; overflow-y:auto; }
+  aside > * { flex-shrink:0; }
+  aside > .online { position:static; margin-top:auto; }
+  .sidebar-actions { margin:16px 0; }
+  aside.collapsed > .sidebar-actions { display:none; }
+}
+@media (max-width:767px) {
+  aside nav { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  #mobileSidebarActions { display:flex; }
+  aside.actions-open { overflow:visible; }
+  aside.actions-open > .sidebar-actions {
+    display:grid !important; position:absolute; bottom:calc(100% + 8px); right:8px;
+    width:min(280px,calc(100vw - 16px)); max-height:calc(100dvh - var(--mobile-nav-height) - 24px);
+    overflow:auto; padding:12px; border:1px solid var(--line); border-radius:14px;
+    background:#151122; box-shadow:0 12px 30px #0008;
+  }
+  aside.actions-open #reportContentButton:not([hidden]) { display:block !important; }
+}
