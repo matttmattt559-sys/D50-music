@@ -1004,6 +1004,7 @@ function publicUser(user) {
   return {
     id: user.id,
     email: user.email,
+    emailVerified: Boolean(user.emailVerifiedAt),
     role: user.role,
     isAdmin: Boolean(user.isAdmin || user.role === "admin"),
     isSlotMember: Boolean(user.isSlotMember),
@@ -1871,12 +1872,143 @@ app.post(
   },
 );
 
+const verificationSendWindows = new Map();
+const VERIFICATION_SEND_WINDOW = 60 * 60 * 1000;
+const VERIFICATION_RESEND_DELAY = 60 * 1000;
+let verificationDatabaseWrite = Promise.resolve();
+
+function requireVerifiedEmail(request, response, next) {
+  if (!request.user.emailVerifiedAt) return response.status(403).json({
+    code: "EMAIL_VERIFICATION_REQUIRED",
+    error: "Verify your email before uploading or opening checkout. You can resend the link from your account panel.",
+  });
+  next();
+}
+
+function verificationSender() {
+  const key = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.RESEND_FROM_EMAIL?.trim();
+  if (!key || !from) return null;
+  try {
+    const base = new URL(APP_BASE_URL);
+    if (base.protocol === "https:" && !base.username && !base.password)
+      return { key, from, origin: base.origin };
+  } catch {}
+  return null;
+}
+
+function reserveVerificationSend(ip) {
+  const now = Date.now();
+  for (const [key, window] of verificationSendWindows)
+    if (window.until <= now) verificationSendWindows.delete(key);
+  const keys = ["global", "ip:" + ip];
+  if (keys.some((key, index) => (verificationSendWindows.get(key)?.count || 0) >= (index ? 5 : 100)))
+    return false;
+  for (const key of keys) {
+    const window = verificationSendWindows.get(key) || { count: 0, until: now + VERIFICATION_SEND_WINDOW };
+    window.count++;
+    verificationSendWindows.set(key, window);
+  }
+  return true;
+}
+
+async function sendEmailVerification(id, ip) {
+  const sender = verificationSender();
+  if (!sender) return { status: 503, error: "Verification email is temporarily unavailable." };
+  let delivery;
+  const prepare = verificationDatabaseWrite.catch(() => {}).then(async () => {
+    const users = readUsers();
+    const account = users.find(user => user.id === id);
+    if (!account || account.emailVerifiedAt) return { alreadyVerified: Boolean(account?.emailVerifiedAt) };
+    const now = Date.now();
+    if (now - (account.emailVerification?.sentAt || 0) < VERIFICATION_RESEND_DELAY || !reserveVerificationSend(ip))
+      return { status: 429, error: "Too many verification emails. Please try again later." };
+    const token = crypto.randomBytes(32).toString("hex");
+    account.emailVerification = {
+      hash: tokenHash(token), email: account.email, sentAt: now, expiresAt: now + 24 * VERIFICATION_SEND_WINDOW,
+    };
+    await writeUsers(users);
+    const link = new URL("/verify-email", sender.origin);
+    link.searchParams.set("token", token);
+    delivery = { to: account.email, link: link.href };
+    return null;
+  });
+  verificationDatabaseWrite = prepare;
+  const result = await prepare;
+  if (result) return result;
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + sender.key, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: sender.from, to: [delivery.to], subject: "Verify your D50 email",
+        text: "Confirm your email for D50 by opening this link and choosing Verify email:\n" +
+          delivery.link + "\n\nThe link expires in 24 hours. If you did not sign up, ignore this email.",
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (response.ok) return { sent: true };
+    console.error("Email verification delivery failed:", response.status);
+  } catch {
+    console.error("Email verification delivery unavailable.");
+  }
+  return { status: 503, error: "Could not send your verification email. Please try again later." };
+}
+
+function verificationPage(response, status, message, token = "") {
+  const action = token
+    ? `<form method="post" action="/verify-email"><input type="hidden" name="token" value="${token}"><button type="submit">Verify email</button></form>`
+    : '<p><a href="/">Back to D50</a></p>';
+  response.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+  return response.status(status).type("html").send(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>D50 email verification</title><main><h1>D50 email verification</h1><p>${message}</p>${action}</main></html>`);
+}
+
+app.get("/verify-email", (request, response) => {
+  const token = request.query.token;
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token))
+    return verificationPage(response, 400, "Invalid verification link.");
+  return verificationPage(response, 200, "Confirm that you control this email address.", token);
+});
+
+app.post("/verify-email", express.urlencoded({ extended: false, limit: "1kb" }), async (request, response) => {
+  const token = request.body?.token;
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token))
+    return verificationPage(response, 400, "Invalid verification link.");
+  const hash = tokenHash(token);
+  const session = sessionToken(request);
+  const sessionDigest = session ? tokenHash(session) : null;
+  const verify = verificationDatabaseWrite.catch(() => {}).then(async () => {
+    const users = readUsers();
+    const account = users.find(user => user.emailVerification?.hash === hash);
+    if (!account || account.emailVerification.expiresAt <= Date.now() ||
+        account.emailVerification.email !== account.email) return false;
+    if (!sessionDigest || account.sessionTokenHash !== sessionDigest ||
+        Number(account.sessionExpiresAt) <= Date.now()) return "login";
+    account.emailVerifiedAt = Date.now();
+    delete account.emailVerification;
+    await writeUsers(users);
+    return true;
+  });
+  verificationDatabaseWrite = verify;
+  const result = await verify;
+  if (result === "login")
+    return verificationPage(response, 403, "Sign in to the D50 account that requested this link, then reopen the link in the same browser.");
+  if (!result)
+    return verificationPage(response, 400, "This link has expired or was already used. If needed, request a new link from your D50 account.");
+  return verificationPage(response, 200, "Your email is verified. You can return to D50.");
+});
+
+app.post("/api/auth/resend-verification", auth, async (request, response) => {
+  const result = await sendEmailVerification(request.user.id, request.ip);
+  response.status(result.status || 200).json(result);
+});
+
 app.post("/api/auth/signup", async (request, response) => {
   const email = String(request.body.email || "")
     .trim()
     .toLowerCase();
   const password = String(request.body.password || "");
-  if (!/^\S+@\S+\.\S+$/.test(email))
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     return response.status(400).json({ error: "Enter a valid email address." });
   if (password.length < 8)
     return response
@@ -1925,7 +2057,10 @@ app.post("/api/auth/signup", async (request, response) => {
     "Set-Cookie",
     sessionCookie(token),
   );
-  response.status(201).json({ user: publicUser(user) });
+  const verification = await sendEmailVerification(user.id, request.ip).catch(() => ({
+    error: "Could not send your verification email. Please try again later.",
+  }));
+  response.status(201).json({ user: publicUser(user), verification });
 });
 app.post("/api/auth/login", async (request, response) => {
   const email = String(request.body.email || "")
@@ -2002,9 +2137,9 @@ async function createCheckoutSession(request, response) {
     url: paymentLinkUrl,
   });
 }
-app.post("/create-checkout-session", auth, createCheckoutSession);
-app.post("/api/create-checkout-session", auth, createCheckoutSession);
-app.post("/api/checkout", auth, async (request, response) => {
+app.post("/create-checkout-session", auth, requireVerifiedEmail, createCheckoutSession);
+app.post("/api/create-checkout-session", auth, requireVerifiedEmail, createCheckoutSession);
+app.post("/api/checkout", auth, requireVerifiedEmail, async (request, response) => {
   const purchase = String(request.body.purchase || "personal");
   const affiliateCode = String(request.body.code || "").trim().toUpperCase();
   if (purchase !== "extra_slots" && affiliateCode) {
@@ -2154,6 +2289,8 @@ app.get("/api/privacy/export", auth, async (request,response) => {
   const profile = {
     id,
     email: account.email,
+    emailVerified: Boolean(account.emailVerifiedAt),
+    ...(account.emailVerifiedAt ? { emailVerifiedAt: account.emailVerifiedAt } : {}),
     createdAt: account.createdAt,
     creatorProfile: { name: artist.name, bio: artist.bio, imageUrl: artist.imageUrl, verified: artist.verified },
     recentHistoryEnabled: account.recentHistoryEnabled === true,
@@ -2353,7 +2490,7 @@ app.post("/api/auth/upgrade", auth, async (request, response) => {
   response.json(publicUser(user));
 });
 
-app.post("/api/billing/create-payment-intent", auth, async (request, response) => {
+app.post("/api/billing/create-payment-intent", auth, requireVerifiedEmail, async (request, response) => {
   if (
     !stripe ||
     !STRIPE_SECRET_KEY.startsWith("sk_live_") ||
@@ -4363,6 +4500,7 @@ app.post("/api/listens/:id", auth, async (request, response) => {
 app.post(
   "/api/songs",
   auth,
+  requireVerifiedEmail,
   upload.fields([
     { name: "song", maxCount: 1 },
     { name: "cover", maxCount: 1 },

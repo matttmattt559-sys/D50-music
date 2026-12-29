@@ -1,4 +1,4 @@
-const CACHE_NAME = "d50-app-shell-v63";
+const CACHE_NAME = "d50-app-shell-v64";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -48,7 +48,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/"))
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/") || url.pathname === "/verify-email")
     return;
   // Audio is streamed only by the active player. Never cache or fetch audio
   // on behalf of app-shell resources or upcoming queue entries.

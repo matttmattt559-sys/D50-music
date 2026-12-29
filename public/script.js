@@ -5116,10 +5116,50 @@ function updateHeaderArtistProfile() {
     headerArtistAvatar.src = imageUrl;
   }
 }
+$("#resendVerification").onclick = async () => {
+  const button = $("#resendVerification");
+  const status = $("#emailVerificationStatus");
+  const id = user?.id;
+  if (!id) return;
+  button.disabled = true;
+  status.textContent = "Sending…";
+  try {
+    const response = await apiFetch("/api/auth/resend-verification", { method: "POST" });
+    const data = await response.json();
+    if (user?.id !== id) return;
+    if (data.alreadyVerified) {
+      user.emailVerified = true;
+      updateProfile();
+    } else {
+      status.textContent = data.sent
+        ? "Check your inbox or spam folder for the D50 verification link."
+        : data.error || "Could not send the verification email.";
+    }
+  } catch {
+    if (user?.id === id) status.textContent = "Could not send the verification email.";
+  } finally {
+    button.disabled = false;
+  }
+};
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || !user || user.emailVerified) return;
+  const id = user.id;
+  try {
+    const response = await apiFetch("/api/auth/me", { cache: "no-store" });
+    if (!response.ok) return;
+    const profile = await response.json();
+    if (user?.id === id && profile.id === id && profile.emailVerified) {
+      user.emailVerified = true;
+      updateProfile();
+    }
+  } catch {}
+});
+
 function updateProfile() {
   if (!user) return;
   if (user.adminMode !== "master") {managerAccountFilter = null;if(adminCatalog.length){adminCatalog=[];adminCatalogRequest++;adminCatalogHasMore=false;renderUploadedSongsManager();}}
   $("#profileEmail").textContent = user.email;
+  $("#emailVerificationPanel").hidden = user.emailVerified === true;
   $("#notificationButton").hidden=false;
   $("#privacyControls").hidden = false;
   $("#accessBadge").textContent =
@@ -5210,6 +5250,8 @@ function updateGuestProfile() {
   finishBoostMode();
   const remaining = Math.max(0, 5 - guestListenCount);
   $("#profileEmail").textContent = "Browse as guest";
+  $("#emailVerificationPanel").hidden = true;
+  $("#emailVerificationStatus").textContent = "";
   $("#notificationButton").hidden=true;$("#notificationCount").textContent="";$("#notificationList").replaceChildren();notificationRequest++;
   $("#privacyControls").hidden = true;
   $("#privacyPanel").hidden = true;
@@ -5383,6 +5425,9 @@ $("#authForm").onsubmit = async (event) => {
   creatorPlayback.clear();creatorTracks=[];savedSongs=[];discoveryTracks.clear();
   adminCatalog=[];adminCatalogTotal=0;adminCatalogHasMore=false;adminCatalogRequest++;
   user = data.user;
+  $("#emailVerificationStatus").textContent = data.verification?.sent
+    ? "Check your inbox or spam folder for the D50 verification link."
+    : data.verification?.error || "";
   $("#authForm").reset();
   guestPreviewActive = false;
   audio.pause();
@@ -5495,7 +5540,8 @@ async function requestStripeCheckout(button, purchase, code = "") {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.url) {
-      if (code) $("#affiliateCheckoutMessage").textContent = data.error || "The code could not be applied.";
+      if (data.code === "EMAIL_VERIFICATION_REQUIRED") alert(data.error);
+      else if (code) $("#affiliateCheckoutMessage").textContent = data.error || "The code could not be applied.";
       else alert(data.error || "Stripe checkout could not be opened.");
       return;
     }
