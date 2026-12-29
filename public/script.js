@@ -282,16 +282,31 @@ const audio = $("#audio"),
     Number.isFinite(n)
       ? Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0")
       : "0:00";
+let discoverFilter="all";
+function placeSearch(inDiscover){
+  const input=$("#query"), host=$(inDiscover?"#discoverSearch":"#headerSearch");
+  if(input.parentNode===host)return;
+  const focused=document.activeElement===input;
+  host.append(input);
+  if(focused)input.focus();
+}
+$("#discoverFilters").addEventListener("click",event=>{
+  const button=event.target.closest("[data-search-filter]");
+  if(!button)return;
+  discoverFilter=button.dataset.searchFilter;
+  discoveryGenre="";discoveryRelated="";clearTimeout(discoveryTimer);loadDiscovery();
+});
 function view(id) {
   closeSongActionMenu();
   if (id === "upload" && !user) return showAuth(true);
   $$("main > section").forEach((x) => (x.hidden = x.id !== id));
+  placeSearch(id==="discover");
   if (id === "upload") { renderUploadedSongsManager(); if(user?.adminMode==="master")loadAdminCatalog(); maybeShowUploadWarning(); }
   if(id==="home" && songPage>0){renderHomeSongRows(true);updateActiveSong();if(homeChartState==="error")loadHomeChart();}
   if (id === "discover") {clearTimeout(discoveryTimer);loadDiscovery();}
   if (id === "library") { loadFollowingLibrary(); loadPersonalLibrary(); }
 }
-$$("[data-v]").forEach(b=>b.onclick=()=>{if(b.dataset.v==="discover"){ $("#query").value="";discoveryGenre="";discoveryRelated=""; }view(b.dataset.v);});
+$$("[data-v]").forEach(b=>b.onclick=()=>{if(b.dataset.v==="discover"){ discoverFilter="all"; $("#query").value="";discoveryGenre="";discoveryRelated=""; }view(b.dataset.v);});
 const active = () => queueSongById(currentId);
 const queueSongById = (id) =>
   songs.find((song) => song.id === id) ||
@@ -2281,7 +2296,7 @@ function renderHomeSongRows(appendRecent = false) {
     if(definition.caption){const label=document.createElement("small");label.className="home-chart-caption";label.textContent=definition.caption;heading.append(label);}
     if (definition.id === "trending") {
       const chartButton=document.createElement("button");chartButton.type="button";chartButton.className="home-chart-link";chartButton.textContent="View chart →";
-      chartButton.onclick=()=>{$("#query").value="";discoveryGenre="";discoveryRelated="";chartScrollRequested=true;view("discover");};
+      chartButton.onclick=()=>{$("#query").value="";discoveryGenre="";discoveryRelated="";discoverFilter="all";chartScrollRequested=true;view("discover");};
       heading.append(chartButton);
     }
     if (definition.categoryId) {
@@ -2316,7 +2331,7 @@ function renderHomeSongRows(appendRecent = false) {
         button.style.setProperty("--genre-bg",colors[index%colors.length]);
         const name=document.createElement("b");name.textContent=genre.name==="untagged"?"Explore unclassified":genre.name;
         const stats=document.createElement("small");stats.textContent=genre.count+" tracks";
-        button.append(name,stats);button.onclick=()=>{$("#query").value="";discoveryRelated="";discoveryGenre=genre.name;view("discover");};row.append(button);
+        button.append(name,stats);button.onclick=()=>{$("#query").value="";discoveryRelated="";discoverFilter="genres";discoveryGenre=genre.name;view("discover");};row.append(button);
       }
     }else for(const [index,song] of definition.songs.entries()){
       const card=createHomeSongCard(song,definition.songs,definition.id);
@@ -2870,7 +2885,7 @@ let discoveryRequest=0, discoveryPage=1, discoveryTrackPage=1, discoveryTimer, d
 function openSimilarSongs(song) {
   clearTimeout(discoveryTimer);
   $("#query").value="";
-  discoveryGenre=""; discoveryRelated=song.id;
+  discoverFilter="songs"; discoveryGenre=""; discoveryRelated=song.id;
   $("#expandedPlayer").hidden=true;
   view("discover");
 }
@@ -2945,12 +2960,14 @@ async function loadHomeChart(generation=catalogGeneration) {
 async function loadDiscovery(append=false,moreTracks=false) {
   const request=++discoveryRequest;
   const query=$("#query").value.trim(), owner=user?.id, genre=discoveryGenre, related=discoveryRelated;
-  const browsing=Boolean(query||genre||related);
+  const browsing=Boolean(query||genre||related||discoverFilter==="songs");
+  const filter=discoverFilter;
   const page=append?discoveryPage+1:moreTracks?discoveryPage:1;
   const trackPage=moreTracks?discoveryTrackPage+1:append?discoveryTrackPage:1;
   $("#discoveryStatus").textContent="Loading…";$("#discoveryMore").disabled=true;$("#discoveryMoreTracks").disabled=true;
   try {
     const params=new URLSearchParams({q:query,page,trackPage});
+    if(filter==="songs"&&!query&&!genre&&!related)params.set("mode","tracks");
     if(genre)params.set("genre",genre);
     if(related)params.set("related",related);
     if(append&&!browsing)params.set("mode","artists");
@@ -2959,10 +2976,29 @@ async function loadDiscovery(append=false,moreTracks=false) {
     if(request!==discoveryRequest||user?.id!==owner||$("#discover").hidden)return;
     if(!response.ok)throw new Error(data.error||"Discovery unavailable.");
     discoveryPage=page;discoveryTrackPage=trackPage;
-    renderGenreChips(data.genres||[]);
+    for(const button of $$("#discoverFilters button"))button.setAttribute("aria-pressed",String(button.dataset.searchFilter===filter));
+    $(".genre-browser").hidden=!(filter==="genres"||filter==="all");
+    renderGenreChips((data.genres||[]).filter(item=>filter!=="genres"||!query||item.name.toLowerCase().includes(query.toLowerCase())));
+    $("#discoverCreatorPanel").hidden=!(filter==="creators"||filter==="all");
+    $("#discoverCategoryPanel").hidden=!(filter==="categories"||(filter==="all"&&query));
+    $("#discoverAlbumPanel").hidden=!(filter==="albums"||(filter==="all"&&query));
+    if(!$("#discoverCategoryPanel").hidden){
+      const container=$("#discoverCategoryResults");container.replaceChildren();
+      for(const category of categories.filter(item=>item.name.toLowerCase().includes(query.toLowerCase())).slice(0,24)){
+        const button=document.createElement("button");button.type="button";button.className="discovery-artist-card";button.textContent=category.name;
+        button.onclick=()=>{homeCategoryFilter=category.id;view("home");};container.append(button);
+      }
+      if(!container.children.length)container.textContent="No matching categories.";
+    }
+    if(!$("#discoverAlbumPanel").hidden&&!append&&!moreTracks){
+      const container=$("#discoverAlbums");container.textContent="Loading albums…";
+      musicApi("/api/releases?"+new URLSearchParams({type:"album",q:query})).then(items=>{
+        if(request===discoveryRequest)renderReleases(container,items);
+      }).catch(()=>{if(request===discoveryRequest)container.textContent="Could not load albums.";});
+    }
     if(!moreTracks)renderDiscoveryArtists($("#discoveryArtists"),data.artists,append);
     $("#discoveryMore").hidden=!data.hasMore;
-    $("#discoveryMatches").hidden=!browsing;$("#discoveryDefault").hidden=browsing;
+    $("#discoveryMatches").hidden=!browsing||!(filter==="all"||filter==="songs"||Boolean(genre));$("#discoveryDefault").hidden=browsing||filter!=="all";
     $("#discoveryMoreTracks").hidden=!browsing||!data.hasMoreTracks;
     if(browsing && !append){
       $("#discoveryMatchTitle").textContent=related?"Similar to "+data.relatedTitle:genre?(genre==="untagged"?"Unclassified tracks":genre+" tracks"):"Matching tracks";
@@ -2971,7 +3007,7 @@ async function loadDiscovery(append=false,moreTracks=false) {
       discoveryMatches.push(...data.searchTracks.filter(song=>!known.has(song.id)));
       discoverySongRows($("#discoverySearchTracks"),discoveryMatches);
     }
-    else if(!browsing&&!append){
+    else if(!browsing&&!append&&filter==="all"){
       loadDiscoverReleases();
       discoverySongRows($("#discoveryFollowingTracks"),data.newFromFollowing);
       setHomeChart(data.charts);
@@ -3176,6 +3212,7 @@ $("#query").oninput = (e) => {
   discoveryRelated="";discoveryGenre="";
   clearTimeout(discoveryTimer); discoveryRequest++;
   $$("main > section").forEach(x=>x.hidden=x.id!=="discover");
+  placeSearch(true);
   discoveryTimer=setTimeout(()=>loadDiscovery(),250);
 };
 $("#file").onchange = (e) =>

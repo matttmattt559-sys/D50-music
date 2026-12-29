@@ -3715,7 +3715,7 @@ app.get("/api/discovery", optionalAuth, async (request,response) => {
   const relatedId=typeof request.query.related==="string"?request.query.related:"";
   const related=relatedId?tracks.find(song=>song.id===relatedId):null;
   if(relatedId&&!related) return response.status(404).json({error:"Track unavailable."});
-  const browse=Boolean(genre || request.query.genre==="untagged" || related);
+  const browse=Boolean(request.query.mode==="tracks" || genre || request.query.genre==="untagged" || related);
   const homeMode=request.query.mode==="home";
   const lightweight = request.query.mode === "following" || request.query.mode === "artists" || Boolean(query) || browse;
   const liked = lightweight || !request.user ? [] : tracks.filter(song => (song.likedBy || []).includes(request.user.id) && songOwner(song)!==request.user.id);
@@ -3837,7 +3837,9 @@ app.get("/api/releases",optionalAuth,(request,response)=>{
   const {accounts,tracks}=discoveryCatalog();
   const releases=accounts.filter(account=>!account.banned).flatMap(account=>creatorReleases(account).map(release=>releaseSummary(release,account,tracks))).filter(release=>release.trackCount>0).sort((a,b)=>b.releaseDate.localeCompare(a.releaseDate)||a.id.localeCompare(b.id));
   response.setHeader("Cache-Control","no-store");
-  response.json(releases.slice(0,24));
+  const query=sanitizeText(request.query.q,80).toLowerCase();
+  const filtered=releases.filter(item=>(request.query.type!=="album"||item.type==="album")&&(!query||[item.title,item.artistName].some(value=>String(value||"").toLowerCase().includes(query))));
+  response.json(filtered.slice(0,24));
 });
 app.get("/api/releases/:id",optionalAuth,(request,response)=>{
   const catalog=discoveryCatalog();

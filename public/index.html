@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=20261229-top-bar-restored-58" />
+    <link rel="stylesheet" href="style.css?v=20261229-search-tabs-59" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -150,7 +150,7 @@
     </aside>
     <main>
       <header>
-        <input id="query" type="search" maxlength="80" aria-label="Search artists, genres or tracks" placeholder="Search artists, genres or tracks" />
+        <div id="headerSearch"><input id="query" type="search" maxlength="80" aria-label="Search D50" placeholder="Search songs, creators, albums, categories or genres" /></div>
         <div class="header-account">
           <button
             id="mobileGroupSubscription"
@@ -227,13 +227,23 @@
         </nav>
       </section>
       <section id="discover" hidden>
-        <p class="eye">EXPLORE D50</p><h1>Discover music</h1>
+        <div class="discover-search-bar"><span aria-hidden="true">⌕</span><div id="discoverSearch"></div></div>
+        <div id="discoverFilters" role="group" aria-label="Filter search results">
+          <button type="button" data-search-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-search-filter="songs" aria-pressed="false">Songs</button>
+          <button type="button" data-search-filter="creators" aria-pressed="false">Creators</button>
+          <button type="button" data-search-filter="albums" aria-pressed="false">Albums</button>
+          <button type="button" data-search-filter="categories" aria-pressed="false">Categories</button>
+          <button type="button" data-search-filter="genres" aria-pressed="false">Genres</button>
+        </div>
         
         <p id="discoveryStatus" role="status"></p>
         <section class="genre-browser" aria-labelledby="genreHeading"><h2 id="genreHeading">Browse by genre</h2><div id="discoveryGenres" class="genre-chips"></div></section>
         <div id="discoveryMatches" hidden><h2 id="discoveryMatchTitle">Matching tracks</h2><div id="discoverySearchTracks"></div><button id="discoveryMoreTracks" type="button" hidden>More tracks</button></div>
-        <h2>Discover artists</h2><div id="discoveryArtists" class="discovery-artist-grid"></div>
-        <button id="discoveryMore" type="button" hidden>More artists</button>
+        <div id="discoverCreatorPanel"><h2>Creators</h2><div id="discoveryArtists" class="discovery-artist-grid"></div>
+        <button id="discoveryMore" type="button" hidden>More artists</button></div>
+        <div id="discoverCategoryPanel" hidden><h2>Categories</h2><div id="discoverCategoryResults" class="discovery-artist-grid"></div></div>
+        <div id="discoverAlbumPanel" hidden><h2>Albums</h2><div id="discoverAlbums" class="release-grid"></div></div>
         <div id="discoveryDefault">
           <h2>New from artists you follow</h2><div id="discoveryFollowingTracks"></div>
           <h2>Trending · last 7 days</h2><p>Ranked by qualified streams, then public likes.</p><div id="discoveryCharts"></div>
@@ -787,6 +797,6 @@
       <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
     </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=20261229-top-bar-restored-58"></script>
+    <script src="script.js?v=20261229-search-tabs-59"></script>
   </body>
 </html>

@@ -5429,3 +5429,14 @@ footer.player-footer .now span .playback-notice { white-space:normal; display:bl
 }
 
 .song-actions-panel > button { margin:0; flex:none; min-width:0; box-sizing:border-box; }
+
+#headerSearch { flex:1; min-width:0; }
+#headerSearch:empty { display:none; }
+#headerSearch #query { width:100%; min-width:0; }
+.discover-search-bar { display:flex; align-items:center; gap:10px; padding:0 16px; border-radius:28px; background:#1b1922; color:#f2effa; }
+#discoverSearch { flex:1; min-width:0; }
+#discoverSearch #query { width:100%; min-width:0; max-width:none; border:0; background:transparent; padding:14px 0; }
+#discoverFilters { display:flex; gap:4px; overflow-x:auto; margin:12px 0 16px; border-bottom:1px solid var(--line); }
+#discoverFilters button { flex:none; padding:12px 15px; background:transparent; color:var(--muted); border:0; border-bottom:2px solid transparent; border-radius:0; }
+#discoverFilters button[aria-pressed="true"] { color:#fff; border-bottom-color:#fff; }
+@media(max-width:767px){#headerSearch { flex-basis:100%; order:2; }}
