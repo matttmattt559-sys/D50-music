@@ -2486,6 +2486,7 @@ async function deleteSong(song) {
     audio.removeAttribute("src");
     audio.load();
     currentId = null;
+    resetPlayerVisibility();
     queue = [];
     nextUpIds = [];
   }
@@ -3284,6 +3285,14 @@ $("#expandedLike").onclick=()=>{$("#playerLike").click();syncExpandedPlayer();};
 $("#expandedSimilar").onclick=()=>{const song=active();if(song)openSimilarSongs(song);};
 $("#expandedShare").onclick=()=>{const song=active();if(song)openSharePanel("song",song.id,song.title);};
 $("#expandedSeek").oninput=event=>{if(Number.isFinite(audio.duration))audio.currentTime=Math.min(Number(event.target.value),user?audio.duration:10);syncProgress();};
+// Keep the phone's player tucked away until audio actually starts.
+audio.addEventListener("playing", () => {
+  if (currentId !== null && !audio.paused) document.body.classList.add("has-started-track");
+});
+function resetPlayerVisibility() {
+  document.body.classList.remove("has-started-track");
+  $("#expandedPlayer").hidden = true;
+}
 function updatePlayButton() {
   $("#play").textContent = audio.paused ? "▶" : "Ⅱ";
   $("#play").setAttribute("aria-label", audio.paused ? "Play" : "Pause");
@@ -5412,6 +5421,7 @@ $("#authForm").onsubmit = async (event) => {
   audio.removeAttribute("src");
   audio.load();
   currentId = null;
+  resetPlayerVisibility();
   queue = [];
   nextUpIds = [];
   manualQueueSlots=Array(4).fill(null);queueSlotVersions=Array(4).fill(0);
@@ -5445,6 +5455,7 @@ $("#accountAction").onclick = async () => {
     managedUploads = [];
     queue = [];
     currentId = null;
+    resetPlayerVisibility();
     nextUpIds = [];
     manualQueueSlots=Array(4).fill(null);queueSlotVersions=Array(4).fill(0);
     guestPreviewActive = false;

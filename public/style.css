@@ -5440,3 +5440,17 @@ footer.player-footer .now span .playback-notice { white-space:normal; display:bl
 #discoverFilters button { flex:none; padding:12px 15px; background:transparent; color:var(--muted); border:0; border-bottom:2px solid transparent; border-radius:0; }
 #discoverFilters button[aria-pressed="true"] { color:#fff; border-bottom-color:#fff; }
 @media(max-width:767px){#headerSearch { flex-basis:100%; order:2; }}
+
+@media (max-width: 767px) {
+  /* Leave room for the phone status bar, including installed app mode. */
+  body > main { padding-top: calc(env(safe-area-inset-top, 0px) + 18px); }
+  main > header { gap: 10px; align-items: center; }
+  main > header .header-account { flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+  main > header .header-account > button { max-width: 100%; }
+  #headerSearch { width: 100%; }
+  body:not(.has-started-track) footer.player-footer { display: none !important; }
+  body:not(.has-started-track) > main {
+    height: calc(100dvh - var(--mobile-nav-height));
+    max-height: calc(100dvh - var(--mobile-nav-height));
+  }
+}
