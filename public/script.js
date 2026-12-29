@@ -3406,16 +3406,8 @@ $("#start").onclick = () => {
 function configureMediaSession() {
   if (!("mediaSession" in navigator)) return;
 
-  // Do not advertise podcast-style 10-second seek controls. Removing these
-  // actions lets supported lock screens prioritize Previous/Next Track.
-  ["seekbackward", "seekforward"].forEach((action) => {
-    try {
-      navigator.mediaSession.setActionHandler(action, null);
-    } catch (error) {
-      console.debug(`Media Session action ${action} is unavailable.`, error);
-    }
-  });
-
+  const previousTrack = () => step(-1, { immediateBackgroundTransition: true });
+  const nextTrack = () => step(1, { immediateBackgroundTransition: true });
   const actions = {
     play: () => {
       const song = active();
@@ -3423,8 +3415,11 @@ function configureMediaSession() {
       if(audio.paused) $("#play").click();
     },
     pause: () => audio.pause(),
-    previoustrack: () => step(-1, { immediateBackgroundTransition: true }),
-    nexttrack: () => step(1, { immediateBackgroundTransition: true }),
+    previoustrack: previousTrack,
+    nexttrack: nextTrack,
+    // If the lock screen sends seek actions, treat them as track skips too.
+    seekbackward: previousTrack,
+    seekforward: nextTrack,
   };
   Object.entries(actions).forEach(([action, handler]) => {
     try {
