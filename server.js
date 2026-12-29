@@ -2151,10 +2151,22 @@ app.get("/api/privacy/export", auth, async (request,response) => {
   const profile = publicUser(account);
   delete profile.warnings; // moderation notices can contain third-party information
   const owned = item => (item.ownerId || item.uploadedBy) === id;
-  const tracks = readSongs().filter(owned).map(song => publicSong(song, account));
-  const categories = readCategories().filter(owned).map(category => publicCategory(category, account));
-  const likes = readSongs().filter(song => (song.likedBy || []).includes(id)).map(song => ({id:song.id,title:song.title}));
-  const categoryLikes = readCategories().filter(category => (category.likedBy || []).includes(id)).map(category => ({id:category.id,name:category.name}));
+  const allSongs = readSongs();
+  const allCategories = readCategories();
+  const accounts = readUsers();
+  const artistsById = new Map(accounts.map(artist => [artist.id, creatorProfile(artist).name]));
+  const tracks = allSongs.filter(owned).map(song => publicSong(song, account, accounts));
+  const categories = allCategories.filter(owned).map(category => publicCategory(category, account));
+  const likes = allSongs
+    .filter(song => (song.likedBy || []).includes(id))
+    .map(song => ({
+      id: song.id,
+      title: song.title || "Untitled track",
+      artist: artistsById.get(song.ownerId || song.uploadedBy) || "D50 Artist",
+    }));
+  const categoryLikes = allCategories
+    .filter(category => (category.likedBy || []).includes(id))
+    .map(category => ({ id: category.id, name: category.name }));
   const notices = readReports().filter(report => report.reporterId === id).map(({id,itemId,itemName,reason,electronicSignature,noticeEmail,userDeclaration,createdAt,decision})=>({id,itemId,itemName,reason,electronicSignature,noticeEmail,userDeclaration,createdAt,decision:decision?{outcome:decision.outcome,reason:decision.reason,at:decision.at}:null}));
   const requests = readJson(PRIVACY_REQUESTS_FILE).filter(item => item.userId === id);
   let listening = [], earnings = [], affiliate = [];
@@ -2163,8 +2175,36 @@ app.get("/api/privacy/export", auth, async (request,response) => {
     earnings = (await postgres.query("SELECT month,streams,amount_ore,approved_at,paid_at FROM creator_pool_awards WHERE creator_id=$1",[id])).rows;
     affiliate = (await postgres.query("SELECT affiliate_code,gross_amount,refunded_amount,commission_amount,paid_amount,created_at FROM affiliate_commissions WHERE affiliate_user_id=$1",[id])).rows;
   }
-  response.setHeader("Cache-Control","private, no-store");
-  response.attachment("d50-account-data.json").json({artistVerification:account.artistVerification?{verified:account.artistVerification.verified,reason:account.artistVerification.reason,at:account.artistVerification.at}:null,notificationsSeenAt:account.notificationsSeenAt||null,generatedAt:new Date().toISOString(),profile,tracks,categories,likes,categoryLikes,notices,playlists:playlistItems(account),releases:creatorReleases(account),recentlyPlayed:account.recentPlayedIds||[],privacyRequests:requests.map(({id,status,createdAt,decision,decidedAt})=>({id,status,createdAt,decision,decidedAt})),listening,earnings,affiliate});
+  const activity = {
+    tracks,
+    categories,
+    likes,
+    categoryLikes,
+    notices,
+    playlists: playlistItems(account),
+    releases: creatorReleases(account),
+    recentlyPlayed: account.recentPlayedIds || [],
+    privacyRequests: requests.map(({ id, status, createdAt, decision, decidedAt }) => ({
+      id, status, createdAt, decision, decidedAt,
+    })),
+    listening,
+    earnings,
+    affiliate,
+  };
+  const exportData = {
+    generatedAt: new Date().toISOString(),
+    profile,
+    artistVerification: account.artistVerification ? {
+      verified: account.artistVerification.verified,
+      reason: account.artistVerification.reason,
+      at: account.artistVerification.at,
+    } : null,
+    notificationsSeenAt: account.notificationsSeenAt || null,
+    ...Object.fromEntries(Object.entries(activity).filter(([, entries]) => entries.length > 0)),
+  };
+  response.setHeader("Cache-Control", "private, no-store");
+  response.attachment("d50-account-data.json").type("application/json")
+    .send(JSON.stringify(exportData, null, 2) + "\n");
 });
 app.get("/api/privacy/requests", auth, (request,response) => {
   response.setHeader("Cache-Control","no-store");
