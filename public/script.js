@@ -1101,7 +1101,6 @@ async function loadCreatorAnalytics() {
 }
 $("#creatorAnalyticsRange").onchange = loadCreatorAnalytics;
 $("#creatorAnalyticsRefresh").onclick = loadCreatorAnalytics;
-$("#myCreatorProfile").onclick = () => { if (user) openCreator(user.id); };
 $("#copyCreatorLink").onclick = async () => {
   if (!creatorId) return;
   const url = new URL("/", location.origin);
@@ -1120,6 +1119,7 @@ $("#creatorProfileForm").onsubmit = async event => {
     if (!response.ok) throw new Error(data.error || "Profile update failed.");
     if (!user || user.id !== data.id) return;
     user.creatorProfile = data;
+    updateHeaderArtistProfile();
     await load();
     await openCreator(data.id);
     $("#creatorMessage").textContent = "Profile saved.";
@@ -5146,11 +5146,27 @@ async function handleLocked(response) {
   }
   alert(data.error || "That action could not be completed.");
 }
+const headerArtistAvatar = $("#headerArtistAvatar");
+headerArtistAvatar.onload = () => { headerArtistAvatar.hidden = !user?.creatorProfile?.imageUrl; };
+headerArtistAvatar.onerror = () => { headerArtistAvatar.hidden = true; };
+function updateHeaderArtistProfile() {
+  const button = $("#headerAccountIcon");
+  const label = user ? "My artist profile" : "Log in or create account";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  const imageUrl = user?.creatorProfile?.imageUrl;
+  if (!imageUrl) {
+    headerArtistAvatar.hidden = true;
+    headerArtistAvatar.removeAttribute("src");
+  } else if (headerArtistAvatar.getAttribute("src") !== imageUrl) {
+    headerArtistAvatar.hidden = true;
+    headerArtistAvatar.src = imageUrl;
+  }
+}
 function updateProfile() {
   if (!user) return;
   if (user.adminMode !== "master") {managerAccountFilter = null;if(adminCatalog.length){adminCatalog=[];adminCatalogRequest++;adminCatalogHasMore=false;renderUploadedSongsManager();}}
   $("#profileEmail").textContent = user.email;
-  $("#myCreatorProfile").hidden = false;
   $("#notificationButton").hidden=false;
   $("#privacyControls").hidden = false;
   $("#accessBadge").textContent =
@@ -5219,9 +5235,7 @@ function updateProfile() {
   $("#adminBoostTools").hidden = user.adminMode !== "master";
   if (user.adminMode === "master") finishReportMode();
   if (user.adminMode !== "master") finishBoostMode();
-  $("#headerAccountIcon").classList.add("logged-in");
-  $("#headerAccountIcon").setAttribute("aria-label", `Log out ${user.email}`);
-  $("#headerAccountIcon").title = `Log out ${user.email}`;
+  updateHeaderArtistProfile();
   renderManagerAccountFilter();
   renderBoostMilestones();
   if (user.adminMode === "master" && $("#freeUploadsModal"))
@@ -5244,7 +5258,6 @@ function updateGuestProfile() {
   finishBoostMode();
   const remaining = Math.max(0, 5 - guestListenCount);
   $("#profileEmail").textContent = "Browse as guest";
-  $("#myCreatorProfile").hidden = true;
   $("#notificationButton").hidden=true;$("#notificationCount").textContent="";$("#notificationList").replaceChildren();notificationRequest++;
   $("#privacyControls").hidden = true;
   $("#privacyPanel").hidden = true;
@@ -5278,12 +5291,7 @@ function updateGuestProfile() {
   $("#adminBoostTools").hidden = true;
   $("#boostMilestones").hidden = true;
   finishReportMode();
-  $("#headerAccountIcon").classList.remove("logged-in");
-  $("#headerAccountIcon").setAttribute(
-    "aria-label",
-    "Log in or create account",
-  );
-  $("#headerAccountIcon").title = "Log in or create account";
+  updateHeaderArtistProfile();
 }
 function showGuestApp() {
   user = null;
@@ -5478,7 +5486,7 @@ $("#accountAction").onclick = async () => {
   }
 };
 $("#headerAccountIcon").onclick = () => {
-  if (user) $("#accountAction").click();
+  if (user) openCreator(user.id);
   else showAccountGate();
 };
 $("#topAccess").onclick = () => {

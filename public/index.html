@@ -13,7 +13,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/d50-icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/d50-icon-180.png" sizes="180x180" />
-    <link rel="stylesheet" href="style.css?v=compact-home-65" />
+    <link rel="stylesheet" href="style.css?v=artist-avatar-66" />
     <link rel="stylesheet" href="group-subscription.css?v=20260920-1" />
   </head>
   <body class="dashboard-active main-app-container">
@@ -142,7 +142,6 @@
         <button id="manageGroupSubscription" class="cancel-subscription-link" type="button" hidden>
           Manage Group Subscription
         </button>
-        <button id="myCreatorProfile" class="cancel-subscription-link" type="button" hidden>My artist profile</button>
         <button id="privacyControls" class="cancel-subscription-link" type="button" hidden>Privacy &amp; account data</button>
         <button id="cookieSettingsSidebar" class="cancel-subscription-link" type="button">Cookie settings</button>
         <button id="accountAction" class="logout" hidden>Log out</button>
@@ -186,6 +185,7 @@
             aria-label="Log in or create account"
             title="Log in or create account"
           >
+            <img id="headerArtistAvatar" alt="" hidden />
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="8" r="4"></circle>
               <path d="M4.5 20c.8-4 3.3-6 7.5-6s6.7 2 7.5 6"></path>
@@ -796,6 +796,6 @@
       <a href="/legal/contact.html">Contact D50 for additional privacy requests</a>
     </section>
     <script src="pwa.js?v=20260921-pwa-1"></script>
-    <script src="script.js?v=compact-mobile-64"></script>
+    <script src="script.js?v=artist-avatar-66"></script>
   </body>
 </html>
