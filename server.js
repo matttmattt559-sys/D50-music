@@ -2148,15 +2148,40 @@ app.post("/api/auth/logout", auth, async (request, response) => {
 app.get("/api/privacy/export", auth, async (request,response) => {
   const account = request.user;
   const id = account.id;
-  const profile = publicUser(account);
-  delete profile.warnings; // moderation notices can contain third-party information
+  const access = accessFor(account);
+  const artist = creatorProfile(account);
+  const application = account.affiliateApplication;
+  const profile = {
+    id,
+    email: account.email,
+    createdAt: account.createdAt,
+    creatorProfile: { name: artist.name, bio: artist.bio, imageUrl: artist.imageUrl, verified: artist.verified },
+    recentHistoryEnabled: account.recentHistoryEnabled === true,
+    membership: {
+      premiumPassActive: access.paid,
+      ...(access.paid ? { expiresAt: access.premiumExpiresAt, autoRenew: access.autoRenew } : {}),
+    },
+    ...(account.banned ? { accountStatus: "banned" } : {}),
+    ...(application?.hasApplied ? {
+      affiliateApplication: {
+        status: application.status,
+        channelName: application.channelName,
+        channelType: application.channelType,
+        requestedCode: application.requestedCode,
+        reason: application.reason,
+      },
+    } : {}),
+    ...(account.affiliateCode ? { affiliateCode: account.affiliateCode, referralCount: Number(account.referralCount || 0) } : {}),
+  };
   const owned = item => (item.ownerId || item.uploadedBy) === id;
   const allSongs = readSongs();
   const allCategories = readCategories();
   const accounts = readUsers();
   const artistsById = new Map(accounts.map(artist => [artist.id, creatorProfile(artist).name]));
-  const tracks = allSongs.filter(owned).map(song => publicSong(song, account, accounts));
-  const categories = allCategories.filter(owned).map(category => publicCategory(category, account));
+  const tracks = allSongs.filter(owned).map(({
+    id, title, originalName, createdAt, genre, aiGenerated, aiTool, rightsConfirmedAt, categoryIds, status, url, coverUrl,
+  }) => ({ id, title, originalName, createdAt, genre, aiGenerated, aiTool, rightsConfirmedAt, categoryIds, status, url, coverUrl }));
+  const categories = allCategories.filter(owned).map(({ id, name, createdAt, coverUrl }) => ({ id, name, createdAt, coverUrl }));
   const likes = allSongs
     .filter(song => (song.likedBy || []).includes(id))
     .map(song => ({
@@ -2176,6 +2201,10 @@ app.get("/api/privacy/export", auth, async (request,response) => {
     affiliate = (await postgres.query("SELECT affiliate_code,gross_amount,refunded_amount,commission_amount,paid_amount,created_at FROM affiliate_commissions WHERE affiliate_user_id=$1",[id])).rows;
   }
   const activity = {
+    followedArtists: followedArtists(account).map(id => ({
+      id, ...(artistsById.has(id) ? { name: artistsById.get(id) } : {}),
+    })),
+    accountWarnings: (account.warnings || []).map(({ id, contentTitle, createdAt }) => ({ id, contentTitle, createdAt })),
     tracks,
     categories,
     likes,
@@ -2198,8 +2227,8 @@ app.get("/api/privacy/export", auth, async (request,response) => {
       verified: account.artistVerification.verified,
       reason: account.artistVerification.reason,
       at: account.artistVerification.at,
-    } : null,
-    notificationsSeenAt: account.notificationsSeenAt || null,
+    } : undefined,
+    notificationsSeenAt: account.notificationsSeenAt || undefined,
     ...Object.fromEntries(Object.entries(activity).filter(([, entries]) => entries.length > 0)),
   };
   response.setHeader("Cache-Control", "private, no-store");
