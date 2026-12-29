@@ -5585,3 +5585,57 @@ footer.player-footer .now span .playback-notice { white-space:normal; display:bl
   footer.player-footer #expandPlayer { width:32px; height:32px; padding:0; overflow:hidden; border-radius:5px; }
 }
 #expandPlayer > img { display:block; width:100%; height:100%; aspect-ratio:1; object-fit:cover; border-radius:5px; }
+
+/* Home keeps small, swipeable song cards on phones. */
+@media (max-width: 767px) {
+  #home .cards.horizontal-scroll-row {
+    display: flex !important;
+    gap: 8px !important;
+    padding: 0 2px 6px !important;
+    overflow: auto hidden !important;
+    scroll-snap-type: x proximity;
+  }
+  #home .cards.horizontal-scroll-row > .card {
+    flex: 0 0 116px !important;
+    width: 116px !important;
+    min-width: 116px !important;
+    box-sizing: border-box;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 102px 16px 14px 36px;
+    gap: 2px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+  }
+  #home .cards.horizontal-scroll-row > .card.active-song {
+    border-color: #5ee7ff;
+    background: #5ee7ff12;
+  }
+  #home .cards.horizontal-scroll-row > .card > i {
+    grid-area: 1 / 1;
+    width: 100%;
+    height: 100%;
+    border-radius: 7px;
+  }
+  #home .cards.horizontal-scroll-row > .card > b {
+    grid-area: 2 / 1;
+    font-size: 12px;
+  }
+  #home .cards.horizontal-scroll-row > .card > small {
+    grid-area: 3 / 1;
+    font-size: 10px;
+  }
+  #home .cards.horizontal-scroll-row > .card > .card-play {
+    inset: 9px 9px auto auto;
+    width: 36px;
+    height: 36px;
+    opacity: 1;
+  }
+  #home .cards.horizontal-scroll-row > .card > .direct-song-controls {
+    grid-area: 4 / 1;
+  }
+  #home .cards.horizontal-scroll-row .song-actions-trigger {
+    min-height: 36px;
+  }
+}
