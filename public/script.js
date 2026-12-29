@@ -794,6 +794,13 @@ function startSongAudio(s, scope, scopeName, preservedUpcoming, options={}) {
   updateMediaSessionMetadata(s);
   $("#now").textContent = s.title;
   $("#nowArtist").textContent=s.uploaderName||"D50 Artist";
+  const expand = $("#expandPlayer");
+  expand.replaceChildren("◎");
+  if (s.coverUrl) {
+    const cover = document.createElement("img");
+    cover.src = s.coverUrl; cover.alt = "";
+    expand.replaceChildren(cover);
+  }
   syncExpandedPlayer();
   fillNextUp(Array.isArray(preservedUpcoming) ? preservedUpcoming : nextUpIds);
   heart();
@@ -1292,7 +1299,7 @@ window.addEventListener("resize",positionSongActionMenu);
 document.addEventListener("scroll",event=>{
   if(openSongActionMenu&&!openSongActionMenu.panel.contains(event.target))closeSongActionMenu();
 },true);
-function createSongActions(song, deleteButton=null) {
+function createSongActions(song, deleteButton=null, categoryPicker=null) {
   const wrapper=document.createElement("div");wrapper.className="song-actions";
   const anchor=document.createElement("button");anchor.type="button";anchor.className="song-actions-trigger";anchor.textContent="⋯";
   anchor.setAttribute("aria-label","More actions for "+song.title);anchor.setAttribute("aria-expanded","false");
@@ -1302,6 +1309,15 @@ function createSongActions(song, deleteButton=null) {
     closeSongActionMenu();
     const panel=document.createElement("div");panel.id="songActionPopover";panel.className="song-actions-panel";panel.setAttribute("role","group");panel.setAttribute("aria-label","Actions for "+song.title);
     const title=document.createElement("strong");title.className="song-action-title";title.textContent=song.title;panel.append(title);
+    if (matchMedia("(max-width: 767px)").matches) {
+      panel.append(createQueueInjector(song));
+      if (categoryPicker && !categoryPicker.hidden) {
+        const picker = categoryPicker.cloneNode(true);
+        picker.value = categoryPicker.value;
+        picker.onchange = () => assignSongCategory(song, picker.value, picker);
+        panel.append(picker);
+      }
+    }
     appendSongShare(panel,song);
     const similar=document.createElement("button");similar.type="button";similar.textContent="Find similar songs";similar.onclick=()=>openSimilarSongs(song);panel.append(similar);
     if(deleteButton&&!deleteButton.hidden){deleteButton.textContent="Delete song";panel.append(deleteButton);}
@@ -1317,7 +1333,7 @@ function createDirectSongControls(song,categoryPicker=null,deleteButton=null){
   const controls=document.createElement("div");controls.className="direct-song-controls";
   controls.append(createQueueInjector(song));
   const secondary=document.createElement("div");secondary.className="direct-song-secondary";
-  secondary.append(createSongActions(song,deleteButton));
+  secondary.append(createSongActions(song,deleteButton,categoryPicker));
   if(categoryPicker&&!categoryPicker.hidden){
     categoryPicker.setAttribute("aria-label","Assign category for "+song.title);
     categoryPicker.title="Assign category";
@@ -1392,6 +1408,9 @@ function rows(el, list) {
       artwork.style.backgroundImage = `url("${s.coverUrl}")`;
     }
     r.querySelector(".inline-play").onclick = () => toggleSong(s, list, el.id);
+    r.addEventListener("click", event => {
+      if (matchMedia("(max-width: 767px)").matches && !event.target.closest("button, select, a, .direct-song-controls")) toggleSong(s, list, el.id);
+    });
     let h = r.querySelector(".heart");
     h.disabled = !canLikeSongs();
     h.title = likeTitle(s);

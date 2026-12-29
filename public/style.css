@@ -5530,3 +5530,58 @@ footer.player-footer .now span .playback-notice { white-space:normal; display:bl
   .home-song-shelf .shelf-heading { align-items: baseline; }
   .home-chart-caption { flex-basis: 100%; }
 }
+
+/* Compact phone song rows and mini-player. */
+@media (max-width: 767px) {
+  main .cards.horizontal-scroll-row > .card,
+  main .row.compact-song-row {
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    grid-template-rows: minmax(22px, auto) minmax(22px, auto);
+    min-height: 56px;
+    gap: 0 10px;
+    padding: 6px 2px;
+    position: relative;
+  }
+  main .cards.horizontal-scroll-row > .card > i,
+  main .row.compact-song-row > i {
+    grid-area: 1 / 1 / 3 / 2;
+    width: 44px; height: 44px;
+    border-radius: 5px;
+  }
+  main .row.compact-song-row > span { grid-area: 1 / 2 / 3 / 3; }
+  main .row.compact-song-row > span > :is(b, small),
+  main .cards.horizontal-scroll-row > .card > :is(b, small) {
+    min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  }
+  main .cards.horizontal-scroll-row > .card > b { align-self: end; }
+  main .cards.horizontal-scroll-row > .card > small { align-self: start; margin: 0; }
+  main .cards.horizontal-scroll-row > .card > .card-play,
+  main .row.compact-song-row > .inline-play {
+    position: absolute; inset: 6px auto auto 2px; grid-area: auto;
+    margin: 0; width: 44px; height: 44px;
+    opacity: 0;
+  }
+  main .card > .card-play:focus-visible,
+  main .row > .inline-play:focus-visible { opacity: 1; }
+  main :is(.compact-song-row,.card) .direct-song-controls > .queue-injector,
+  main :is(.compact-song-row,.card) .direct-song-secondary > .category-select { display:none !important; }
+  main .cards.horizontal-scroll-row > .card > .direct-song-controls {
+    grid-area: 1 / 3 / 3 / 4; margin:0;
+  }
+  main .compact-song-row .direct-song-controls { position:absolute; inset:6px 2px auto auto; margin:0; }
+  main :is(.card,.compact-song-row) .song-actions-trigger {
+    background:transparent; border:0; min-width:44px; min-height:44px;
+  }
+  main .compact-song-row > .row-account-shortcut { grid-area: auto; }
+  body { --mobile-player-height: 74px; }
+  footer.player-footer {
+    grid-template-columns: minmax(0,1fr) auto; grid-template-rows: 12px minmax(0,1fr);
+    gap: 2px 6px;
+  }
+  footer.player-footer #prev, footer.player-footer #shuffle { display:none; }
+  footer.player-footer .transport-controls { min-height:0; gap:4px; }
+  footer.player-footer .now { min-width:0; }
+  footer.player-footer .now #nowArtist { display:block; font-size:10px; }
+  footer.player-footer #expandPlayer { width:32px; height:32px; padding:0; overflow:hidden; border-radius:5px; }
+}
+#expandPlayer > img { display:block; width:100%; height:100%; aspect-ratio:1; object-fit:cover; border-radius:5px; }
